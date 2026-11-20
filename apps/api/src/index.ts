@@ -25,6 +25,7 @@ import { search } from "./routes/search";
 import { users } from "./routes/users";
 import { serviceUsers } from "./routes/serviceUsers";
 import { build } from "./routes/build";
+import { health } from "./routes/health";
 export type {
   Jsonified,
   UserRow,
@@ -107,9 +108,7 @@ app.onError((err, c) => {
 });
 
 const routes = app
-  .get("/api/health", c => {
-    return c.json({ status: "ok", timestamp: new Date().toISOString() });
-  })
+  .route("", health)
   .route("", auth)
   .route("", tokens)
   .route("", projects)
