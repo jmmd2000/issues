@@ -13,7 +13,7 @@ images:
       BUILT_AT: "{builtAt}"
     buildSecrets:
       glitchtip_token: glitchtip-token
-files: [docker-compose.yml, backup.sh]
+files: [docker-compose.yml]
 database: db
 healthcheck: /api/health
 environments:

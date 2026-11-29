@@ -5,6 +5,11 @@ services:
   db:
     image: postgres:16
     restart: always
+    labels:
+      bur.enable: "true"
+      bur.app: issues-production
+      bur.user: issues
+      bur.databases: issues
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
