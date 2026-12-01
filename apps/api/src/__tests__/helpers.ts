@@ -174,3 +174,40 @@ export async function createTokenForUser(userID: string, opts: { name?: string; 
   const [record] = await db.insert(apiTokens).values({ userID, name, tokenHash, expiresAt }).returning();
   return { token, record };
 }
+
+export interface ToolCallResult {
+  isError: boolean;
+  text: string;
+}
+
+/**
+ * Test helper to call one MCP tool through the `/mcp` endpoint, the way a client does.
+ * @param name The tool name
+ * @param args The tool arguments
+ * @param headers Credentials for the request, such as a Cookie or Authorization header
+ * @returns Whether the tool failed, and the text it sent back
+ */
+export async function callTool(name: string, args: Record<string, unknown>, headers: Record<string, string>): Promise<ToolCallResult> {
+  const res = await app.request("/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  if (res.status !== 200) throw new Error(`/mcp answered ${res.status}: ${await res.text()}`);
+  const body = await res.json();
+  if (body.error) throw new Error(`/mcp sent a protocol error: ${body.error.message}`);
+  return { isError: body.result.isError === true, text: body.result.content[0].text };
+}
+
+/**
+ * Test helper to call an MCP tool that must succeed, and read its JSON result.
+ * @param name The tool name
+ * @param args The tool arguments
+ * @param headers Credentials for the request
+ * @returns The parsed JSON the tool sent back
+ */
+export async function callToolForJSON(name: string, args: Record<string, unknown>, headers: Record<string, string>) {
+  const result = await callTool(name, args, headers);
+  if (result.isError) throw new Error(`${name} failed: ${result.text}`);
+  return JSON.parse(result.text);
+}

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import app from "../index";
 import { db } from "../db";
 import { labels, projectMembers, statuses } from "../db/schema";
-import { createAuthenticatedUser, createExtraUser, createLinkTargets, createProject, createServiceUser, createTokenForUser, resetDatabase } from "./helpers";
+import { callTool, callToolForJSON, createAuthenticatedUser, createExtraUser, createLinkTargets, createProject, createServiceUser, createTokenForUser, resetDatabase } from "./helpers";
 
 let cookies: string;
 let userID: string;
@@ -46,12 +46,7 @@ async function createTicketRow(overrides: { title?: string; statusSlug?: string;
 }
 
 async function setParent(ref: string, parentTicketRef: string) {
-  const res = await app.request(`/api/mcp/tickets/${ref}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", Cookie: cookies },
-    body: JSON.stringify({ parentTicketRef }),
-  });
-  expect(res.status).toBe(200);
+  await callToolForJSON("update_ticket", { ref, parentTicketRef }, { Cookie: cookies });
 }
 
 async function setupProject() {
@@ -63,13 +58,22 @@ async function setupProject() {
   projectID = project.id;
 }
 
-describe("GET /api/mcp/projects", () => {
+describe("POST /mcp authentication", () => {
+  it("answers 401 to a tool call without credentials", async () => {
+    const res = await app.request("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
+    });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("list_projects", () => {
   beforeEach(setupProject);
 
   it("lists projects the user is a member of", async () => {
-    const res = await app.request("/api/mcp/projects", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("list_projects", {}, { Cookie: cookies });
     expect(body.projects).toEqual([{ key: "TEST", name: "Test Project" }]);
   });
 
@@ -78,25 +82,18 @@ describe("GET /api/mcp/projects", () => {
     await createProject(other.cookies, { key: "OTHER", name: "Other Project" });
     await db.delete(projectMembers).where(eq(projectMembers.userID, userID));
 
-    const res = await app.request("/api/mcp/projects", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
+    const body = await callToolForJSON("list_projects", {}, { Cookie: cookies });
     expect(body.projects).toEqual([]);
-  });
-
-  it("returns 401 without authentication", async () => {
-    const res = await app.request("/api/mcp/projects", { method: "GET" });
-    expect(res.status).toBe(401);
   });
 });
 
-describe("POST /api/mcp/tickets", () => {
+describe("create_ticket", () => {
   beforeEach(setupProject);
 
   it("creates a ticket using slug + label names + assignee name", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({
+    const body = await callToolForJSON(
+      "create_ticket",
+      {
         project: "TEST",
         title: "Add login form",
         description: "Build the login form on the auth page.",
@@ -104,11 +101,10 @@ describe("POST /api/mcp/tickets", () => {
         priority: "high",
         labels: ["Bug", "Feature"],
         assignee: "Test User",
-      }),
-    });
+      },
+      { Cookie: cookies }
+    );
 
-    expect(res.status).toBe(201);
-    const body = await res.json();
     expect(body.ticket.ref).toBe("TEST-1");
     expect(body.ticket.title).toBe("Add login form");
     expect(body.ticket.status).toBe("In Progress");
@@ -118,13 +114,7 @@ describe("POST /api/mcp/tickets", () => {
   });
 
   it("uses the project's first backlog status when statusSlug is omitted", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "Quick capture" }),
-    });
-
-    const body = await res.json();
+    const body = await callToolForJSON("create_ticket", { project: "TEST", title: "Quick capture" }, { Cookie: cookies });
     expect(body.ticket.status).toBe("Backlog");
   });
 
@@ -138,17 +128,11 @@ describe("POST /api/mcp/tickets", () => {
       .set({ position: 5 })
       .where(eq(statuses.id, (await statusBySlug("todo")).id));
 
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "Quick capture" }),
-    });
-
-    const body = await res.json();
+    const body = await callToolForJSON("create_ticket", { project: "TEST", title: "Quick capture" }, { Cookie: cookies });
     expect(body.ticket.status).toBe("Todo");
   });
 
-  it("returns 400 when statusSlug is omitted and the project has no backlog status", async () => {
+  it("refuses to default the status when the project has no backlog status", async () => {
     for (const slug of ["backlog", "todo"]) {
       await db
         .update(statuses)
@@ -156,75 +140,41 @@ describe("POST /api/mcp/tickets", () => {
         .where(eq(statuses.id, (await statusBySlug(slug)).id));
     }
 
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "Quick capture" }),
-    });
-
-    expect(res.status).toBe(400);
+    const result = await callTool("create_ticket", { project: "TEST", title: "Quick capture" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 400 for an unknown status slug", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "x", statusSlug: "nope" }),
-    });
-    expect(res.status).toBe(400);
+  it("refuses an unknown status slug", async () => {
+    const result = await callTool("create_ticket", { project: "TEST", title: "x", statusSlug: "nope" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 400 for an unknown label name", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "x", labels: ["NotALabel"] }),
-    });
-    expect(res.status).toBe(400);
+  it("refuses an unknown label name", async () => {
+    const result = await callTool("create_ticket", { project: "TEST", title: "x", labels: ["NotALabel"] }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 400 for an unknown assignee name", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "x", assignee: "Ghost User" }),
-    });
-    expect(res.status).toBe(400);
+  it("refuses an unknown assignee name", async () => {
+    const result = await callTool("create_ticket", { project: "TEST", title: "x", assignee: "Ghost User" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 400 for an assignee who is not a project member", async () => {
+  it("refuses an assignee who is not a project member", async () => {
     await createExtraUser("Outsider", "outsider@test.com");
 
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "x", assignee: "Outsider" }),
-    });
+    const result = await callTool("create_ticket", { project: "TEST", title: "x", assignee: "Outsider" }, { Cookie: cookies });
 
-    expect(res.status).toBe(400);
-    expect((await res.json()).message).toBe("Assignee is not a member of this project.");
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe("Assignee is not a member of this project.");
   });
 
-  it("returns 404 for an unknown project key", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "ZZZZ", title: "x" }),
-    });
-    expect(res.status).toBe(404);
-  });
-
-  it("returns 401 without authentication", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project: "TEST", title: "x" }),
-    });
-    expect(res.status).toBe(401);
+  it("refuses an unknown project key", async () => {
+    const result = await callTool("create_ticket", { project: "ZZZZ", title: "x" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("GET /api/mcp/tickets", () => {
+describe("search_tickets", () => {
   beforeEach(setupProject);
 
   it("filters by status slug and label name", async () => {
@@ -232,10 +182,8 @@ describe("GET /api/mcp/tickets", () => {
     await createTicketRow({ title: "Feat A", statusSlug: "in-progress", labels: ["Feature"] });
     await createTicketRow({ title: "Bug B", statusSlug: "backlog", labels: ["Bug"] });
 
-    const res = await app.request("/api/mcp/tickets?project=TEST&status=in-progress&label=Bug", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.tickets.map((t: { title: string }) => t.title)).toEqual(["Bug A"]);
+    const body = await callToolForJSON("search_tickets", { project: "TEST", status: ["in-progress"], label: ["Bug"] }, { Cookie: cookies });
+    expect(body.tickets.map((ticket: { title: string }) => ticket.title)).toEqual(["Bug A"]);
   });
 
   it("filters by parent and returns only direct children", async () => {
@@ -246,44 +194,40 @@ describe("GET /api/mcp/tickets", () => {
     await setParent("TEST-2", "TEST-1");
     await setParent("TEST-3", "TEST-2");
 
-    const res = await app.request("/api/mcp/tickets?parent=TEST-1", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.tickets.map((t: { title: string }) => t.title)).toEqual(["Child"]);
+    const body = await callToolForJSON("search_tickets", { parent: "TEST-1" }, { Cookie: cookies });
+    expect(body.tickets.map((ticket: { title: string }) => ticket.title)).toEqual(["Child"]);
   });
 
-  it("returns 404 when the parent filter names an unknown ticket", async () => {
-    const res = await app.request("/api/mcp/tickets?parent=TEST-999", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(404);
+  it("refuses a parent filter that names an unknown ticket", async () => {
+    const result = await callTool("search_tickets", { parent: "TEST-999" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 400 when the parent filter is not a ticket ref", async () => {
-    const res = await app.request("/api/mcp/tickets?parent=not-a-ref", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(400);
+  it("refuses a parent filter that is not a ticket ref", async () => {
+    const result = await callTool("search_tickets", { parent: "not-a-ref" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
   it("filters by priority", async () => {
     await createTicketRow({ title: "Critical thing", priority: "critical" });
     await createTicketRow({ title: "Low thing", priority: "low" });
 
-    const res = await app.request("/api/mcp/tickets?project=TEST&priority=critical", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
+    const body = await callToolForJSON("search_tickets", { project: "TEST", priority: ["critical"] }, { Cookie: cookies });
     expect(body.tickets).toHaveLength(1);
     expect(body.tickets[0].title).toBe("Critical thing");
   });
 
   it("returns refs in KEY-NUM form and no UUIDs", async () => {
     await createTicketRow({ title: "Anything" });
-    const res = await app.request("/api/mcp/tickets?project=TEST", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
+    const body = await callToolForJSON("search_tickets", { project: "TEST" }, { Cookie: cookies });
     expect(body.tickets[0].ref).toMatch(/^TEST-\d+$/);
     expect(body.tickets[0]).not.toHaveProperty("id");
     expect(body.tickets[0]).not.toHaveProperty("statusID");
   });
 
   it("caps perPage at 50", async () => {
-    const res = await app.request("/api/mcp/tickets?project=TEST&perPage=999", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(400);
+    const result = await callTool("search_tickets", { project: "TEST", perPage: 999 }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
   it("returns total + page + hasNextPage in the response", async () => {
@@ -291,8 +235,7 @@ describe("GET /api/mcp/tickets", () => {
     await createTicketRow({ title: "Two" });
     await createTicketRow({ title: "Three" });
 
-    const res = await app.request("/api/mcp/tickets?project=TEST&perPage=2&page=1", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
+    const body = await callToolForJSON("search_tickets", { project: "TEST", perPage: 2, page: 1 }, { Cookie: cookies });
     expect(body.total).toBe(3);
     expect(body.page).toBe(1);
     expect(body.perPage).toBe(2);
@@ -302,74 +245,95 @@ describe("GET /api/mcp/tickets", () => {
 
   it("exposes the `created` field on each result", async () => {
     await createTicketRow();
-    const res = await app.request("/api/mcp/tickets?project=TEST", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
+    const body = await callToolForJSON("search_tickets", { project: "TEST" }, { Cookie: cookies });
     expect(body.tickets[0].created).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("sorts by title ascending when sortBy=title", async () => {
+    await createTicketRow({ title: "Charlie" });
+    await createTicketRow({ title: "Alpha" });
+    await createTicketRow({ title: "Bravo" });
+
+    const body = await callToolForJSON("search_tickets", { project: "TEST", sortBy: "title", sortDirection: "asc" }, { Cookie: cookies });
+    expect(body.tickets.map((ticket: { title: string }) => ticket.title)).toEqual(["Alpha", "Bravo", "Charlie"]);
+  });
+
+  it("returns the most recent N when sortBy=updatedAt with perPage", async () => {
+    await createTicketRow({ title: "First" });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await createTicketRow({ title: "Second" });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await createTicketRow({ title: "Third" });
+
+    const body = await callToolForJSON("search_tickets", { project: "TEST", sortBy: "updatedAt", sortDirection: "desc", perPage: 2 }, { Cookie: cookies });
+    expect(body.tickets.map((ticket: { title: string }) => ticket.title)).toEqual(["Third", "Second"]);
+  });
+
+  it("rejects an unknown sortBy", async () => {
+    const result = await callTool("search_tickets", { project: "TEST", sortBy: "nope" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("GET /api/mcp/tickets/:ref", () => {
+describe("get_ticket", () => {
   beforeEach(setupProject);
 
   it("returns compact detail with description excerpted and assignee name", async () => {
     await createTicketRow({ title: "Detail one", statusSlug: "in-progress", labels: ["Bug"] });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.ticket.ref).toBe("TEST-1");
-    expect(body.ticket.status).toBe("In Progress");
-    expect(body.ticket.labels).toEqual(["Bug"]);
-    expect(body.ticket.reporter).toBe("Test User");
-    expect(body.ticket.assignee).toBeNull();
-    expect(body.ticket).not.toHaveProperty("comments");
+    const result = await callTool("get_ticket", { ref: "TEST-1" }, { Cookie: cookies });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("# TEST-1  Detail one");
+    expect(result.text).toContain("Status: In Progress");
+    expect(result.text).toContain("Labels: Bug");
+    expect(result.text).toContain("Reporter: Test User");
+    expect(result.text).toContain("Assignee: (unassigned)");
+    expect(result.text).not.toMatch(/comment/i);
   });
 
-  it("returns a null parentTicketRef when the ticket has no parent", async () => {
+  it("shows no parent when the ticket has none", async () => {
     await createTicketRow({ title: "No parent" });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
-    expect(body.ticket.parentTicketRef).toBeNull();
+    const result = await callTool("get_ticket", { ref: "TEST-1" }, { Cookie: cookies });
+    expect(result.text).toContain("Parent: (none)");
   });
 
-  it("returns the parentTicketRef in the compact and full forms", async () => {
+  it("shows the parent ref in the compact and full forms", async () => {
     await createTicketRow({ title: "Epic" });
     await createTicketRow({ title: "Child" });
     await setParent("TEST-2", "TEST-1");
 
-    const compact = await (await app.request("/api/mcp/tickets/TEST-2", { method: "GET", headers: { Cookie: cookies } })).json();
-    const full = await (await app.request("/api/mcp/tickets/TEST-2?full=true", { method: "GET", headers: { Cookie: cookies } })).json();
-    expect(compact.ticket.parentTicketRef).toBe("TEST-1");
-    expect(full.ticket.parentTicketRef).toBe("TEST-1");
+    const compact = await callTool("get_ticket", { ref: "TEST-2" }, { Cookie: cookies });
+    const full = await callTool("get_ticket", { ref: "TEST-2", full: true }, { Cookie: cookies });
+    expect(compact.text).toContain("Parent: TEST-1");
+    expect(full.text).toContain("Parent: TEST-1");
   });
 
-  it("returns a null parentTicketRef when the parent is deleted", async () => {
+  it("shows no parent when the parent is deleted", async () => {
     await createTicketRow({ title: "Epic" });
     await createTicketRow({ title: "Child" });
     await setParent("TEST-2", "TEST-1");
-    await app.request("/api/mcp/tickets/TEST-1", { method: "DELETE", headers: { Cookie: cookies } });
+    await callToolForJSON("delete_ticket", { ref: "TEST-1" }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/tickets/TEST-2", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
-    expect(body.ticket.parentTicketRef).toBeNull();
+    const result = await callTool("get_ticket", { ref: "TEST-2" }, { Cookie: cookies });
+    expect(result.text).toContain("Parent: (none)");
   });
 
-  it("returns 404 for an unknown ref", async () => {
-    const res = await app.request("/api/mcp/tickets/TEST-999", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(404);
+  it("refuses an unknown ref", async () => {
+    const result = await callTool("get_ticket", { ref: "TEST-999" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 400 for a malformed ref", async () => {
-    const res = await app.request("/api/mcp/tickets/not-a-ref", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(400);
+  it("refuses a malformed ref", async () => {
+    const result = await callTool("get_ticket", { ref: "not-a-ref" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("GET /api/mcp/tickets/:ref full flag", () => {
+describe("get_ticket full flag", () => {
   beforeEach(setupProject);
 
-  it("excerpts to 200 chars by default and marks descriptionTruncated", async () => {
+  it("excerpts the description by default and marks it truncated", async () => {
     const status = await statusBySlug("backlog");
     const long = "lorem ipsum ".repeat(60);
     await app.request("/api/projects/TEST/tickets", {
@@ -378,10 +342,9 @@ describe("GET /api/mcp/tickets/:ref full flag", () => {
       body: JSON.stringify({ title: "Long", description: long, statusID: status.id }),
     });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
-    expect(body.ticket.descriptionTruncated).toBe(true);
-    expect(body.ticket.description.length).toBeLessThan(long.length);
+    const result = await callTool("get_ticket", { ref: "TEST-1" }, { Cookie: cookies });
+    expect(result.text).toContain("Description truncated");
+    expect(result.text).not.toContain(long.trim());
   });
 
   it("returns the full description when full=true", async () => {
@@ -393,151 +356,102 @@ describe("GET /api/mcp/tickets/:ref full flag", () => {
       body: JSON.stringify({ title: "Long", description: long, statusID: status.id }),
     });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1?full=true", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
-    expect(body.ticket.descriptionTruncated).toBe(false);
-    expect(body.ticket.description).toBe(long);
+    const result = await callTool("get_ticket", { ref: "TEST-1", full: true }, { Cookie: cookies });
+    expect(result.text).not.toContain("Description truncated");
+    expect(result.text).toContain(long.trim());
   });
 });
 
-describe("PATCH /api/mcp/tickets/:ref label deltas", () => {
+describe("update_ticket label deltas", () => {
   beforeEach(setupProject);
 
   it("adds labels with addLabels without replacing existing ones", async () => {
     await createTicketRow({ labels: ["Bug"] });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ addLabels: ["Feature"] }),
-    });
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("update_ticket", { ref: "TEST-1", addLabels: ["Feature"] }, { Cookie: cookies });
     expect(body.ticket.labels).toEqual(["Bug", "Feature"]);
   });
 
   it("removes labels with removeLabels", async () => {
     await createTicketRow({ labels: ["Bug", "Feature"] });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ removeLabels: ["Bug"] }),
-    });
-
-    const body = await res.json();
+    const body = await callToolForJSON("update_ticket", { ref: "TEST-1", removeLabels: ["Bug"] }, { Cookie: cookies });
     expect(body.ticket.labels).toEqual(["Feature"]);
   });
 
-  it("returns 400 when combining labels with addLabels", async () => {
+  it("refuses labels combined with addLabels", async () => {
     await createTicketRow();
-    const res = await app.request("/api/mcp/tickets/TEST-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ labels: ["Bug"], addLabels: ["Feature"] }),
-    });
-    expect(res.status).toBe(400);
+    const result = await callTool("update_ticket", { ref: "TEST-1", labels: ["Bug"], addLabels: ["Feature"] }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("PATCH/DELETE /api/mcp/comments/:id", () => {
+describe("update_comment and delete_comment", () => {
   beforeEach(setupProject);
 
   async function seedComment(): Promise<string> {
     await createTicketRow();
-    const res = await app.request("/api/mcp/tickets/TEST-1/comments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ body: "original" }),
-    });
-    const body = await res.json();
+    const body = await callToolForJSON("add_comment", { ref: "TEST-1", body: "original" }, { Cookie: cookies });
     return body.commentID;
   }
 
   it("edits a comment by id", async () => {
     const id = await seedComment();
-    const res = await app.request(`/api/mcp/comments/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ body: "edited" }),
-    });
-    expect(res.status).toBe(200);
+    await callToolForJSON("update_comment", { id, body: "edited" }, { Cookie: cookies });
 
-    const list = await app.request("/api/mcp/tickets/TEST-1/comments", { method: "GET", headers: { Cookie: cookies } });
-    const body = await list.json();
+    const body = await callToolForJSON("list_comments", { ref: "TEST-1" }, { Cookie: cookies });
     expect(body.comments[0].body).toBe("edited");
     expect(body.comments[0].edited).toBe(true);
   });
 
   it("deletes a comment by id", async () => {
     const id = await seedComment();
-    const res = await app.request(`/api/mcp/comments/${id}`, { method: "DELETE", headers: { Cookie: cookies } });
-    expect(res.status).toBe(204);
+    await callToolForJSON("delete_comment", { id }, { Cookie: cookies });
 
-    const list = await app.request("/api/mcp/tickets/TEST-1/comments", { method: "GET", headers: { Cookie: cookies } });
-    const body = await list.json();
+    const body = await callToolForJSON("list_comments", { ref: "TEST-1" }, { Cookie: cookies });
     expect(body.comments).toEqual([]);
   });
 
-  it("returns 404 for an unknown comment id", async () => {
-    const res = await app.request("/api/mcp/comments/00000000-0000-0000-0000-000000000000", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ body: "x" }),
-    });
-    expect(res.status).toBe(404);
+  it("refuses an unknown comment id", async () => {
+    const result = await callTool("update_comment", { id: "00000000-0000-0000-0000-000000000000", body: "x" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("GET /api/mcp/tickets/:ref/attachments", () => {
+describe("list_attachments", () => {
   beforeEach(setupProject);
 
   it("returns empty for a ticket with no attachments", async () => {
     await createTicketRow();
-    const res = await app.request("/api/mcp/tickets/TEST-1/attachments", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("list_attachments", { ref: "TEST-1" }, { Cookie: cookies });
     expect(body.attachments).toEqual([]);
   });
 });
 
-describe("DELETE /api/mcp/tickets/:ref/links auto-direction", () => {
+describe("remove_link auto-direction", () => {
   beforeEach(setupProject);
 
   it("removes a link addressed from the target side", async () => {
     await createTicketRow({ title: "Source" });
     await createTicketRow({ title: "Target" });
-    await app.request("/api/mcp/tickets/TEST-1/links", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ target: "TEST-2", linkType: "blocks" }),
-    });
+    await callToolForJSON("add_link", { ref: "TEST-1", target: "TEST-2", linkType: "blocks" }, { Cookie: cookies });
 
     // Address removal from the target side; canonical row stored on TEST-1.
-    const res = await app.request("/api/mcp/tickets/TEST-2/links?target=TEST-1&linkType=blocks", { method: "DELETE", headers: { Cookie: cookies } });
-    expect(res.status).toBe(204);
+    await callToolForJSON("remove_link", { ref: "TEST-2", target: "TEST-1", linkType: "blocks" }, { Cookie: cookies });
 
-    const list = await app.request("/api/mcp/tickets/TEST-1/links", { method: "GET", headers: { Cookie: cookies } });
-    const body = await list.json();
+    const body = await callToolForJSON("list_links", { ref: "TEST-1" }, { Cookie: cookies });
     expect(body.links).toEqual([]);
   });
 });
 
-describe("PATCH /api/mcp/tickets/:ref", () => {
+describe("update_ticket", () => {
   beforeEach(setupProject);
 
   it("patches status, priority, labels, and assignee in one call", async () => {
     await createTicketRow();
 
-    const res = await app.request("/api/mcp/tickets/TEST-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ statusSlug: "in-review", priority: "high", labels: ["Bug", "Improvement"], assignee: "Test User" }),
-    });
+    const body = await callToolForJSON("update_ticket", { ref: "TEST-1", statusSlug: "in-review", priority: "high", labels: ["Bug", "Improvement"], assignee: "Test User" }, { Cookie: cookies });
 
-    expect(res.status).toBe(200);
-    const body = await res.json();
     expect(body.ticket.status).toBe("In Review");
     expect(body.ticket.priority).toBe("high");
     expect(body.ticket.labels).toEqual(["Bug", "Improvement"]);
@@ -545,85 +459,50 @@ describe("PATCH /api/mcp/tickets/:ref", () => {
 
   it("clears the assignee when assignee is null", async () => {
     await createTicketRow();
-    await app.request("/api/mcp/tickets/TEST-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ assignee: "Test User" }),
-    });
+    await callToolForJSON("update_ticket", { ref: "TEST-1", assignee: "Test User" }, { Cookie: cookies });
+    await callToolForJSON("update_ticket", { ref: "TEST-1", assignee: null }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ assignee: null }),
-    });
-
-    expect(res.status).toBe(200);
-    const detail = await app.request("/api/mcp/tickets/TEST-1", { method: "GET", headers: { Cookie: cookies } });
-    const body = await detail.json();
-    expect(body.ticket.assignee).toBeNull();
+    const detail = await callTool("get_ticket", { ref: "TEST-1" }, { Cookie: cookies });
+    expect(detail.text).toContain("Assignee: (unassigned)");
   });
 });
 
-describe("POST /api/mcp/tickets/:ref/comments", () => {
+describe("add_comment", () => {
   beforeEach(setupProject);
 
   it("adds a comment and returns its id", async () => {
     await createTicketRow();
-    const res = await app.request("/api/mcp/tickets/TEST-1/comments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ body: "looks good" }),
-    });
-
-    expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = await callToolForJSON("add_comment", { ref: "TEST-1", body: "looks good" }, { Cookie: cookies });
     expect(body.commentID).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
 
-describe("GET /api/mcp/tickets/:ref/comments", () => {
+describe("list_comments", () => {
   beforeEach(setupProject);
 
   it("returns live comments in chronological order", async () => {
     await createTicketRow();
-    await app.request("/api/mcp/tickets/TEST-1/comments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ body: "first" }),
-    });
+    await callToolForJSON("add_comment", { ref: "TEST-1", body: "first" }, { Cookie: cookies });
     await new Promise(resolve => setTimeout(resolve, 5));
-    await app.request("/api/mcp/tickets/TEST-1/comments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ body: "second" }),
-    });
+    await callToolForJSON("add_comment", { ref: "TEST-1", body: "second" }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1/comments", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.comments.map((c: { body: string }) => c.body)).toEqual(["first", "second"]);
+    const body = await callToolForJSON("list_comments", { ref: "TEST-1" }, { Cookie: cookies });
+    expect(body.comments.map((comment: { body: string }) => comment.body)).toEqual(["first", "second"]);
     expect(body.comments[0].by).toBe("Test User");
     expect(body.comments[0].edited).toBe(false);
   });
 
   it("excludes soft-deleted comments", async () => {
     await createTicketRow();
-    const created = await app.request("/api/mcp/tickets/TEST-1/comments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ body: "to be deleted" }),
-    });
-    const { commentID } = await created.json();
+    const { commentID } = await callToolForJSON("add_comment", { ref: "TEST-1", body: "to be deleted" }, { Cookie: cookies });
+    await callToolForJSON("delete_comment", { id: commentID }, { Cookie: cookies });
 
-    await app.request(`/api/projects/TEST/tickets/1/comments/${commentID}`, { method: "DELETE", headers: { Cookie: cookies } });
-
-    const res = await app.request("/api/mcp/tickets/TEST-1/comments", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
+    const body = await callToolForJSON("list_comments", { ref: "TEST-1" }, { Cookie: cookies });
     expect(body.comments).toEqual([]);
   });
 });
 
-describe("GET /api/mcp/tickets/:ref/activity", () => {
+describe("get_ticket_activity", () => {
   beforeEach(setupProject);
 
   it("records a parent change", async () => {
@@ -631,27 +510,19 @@ describe("GET /api/mcp/tickets/:ref/activity", () => {
     await createTicketRow({ title: "Child" });
     await setParent("TEST-2", "TEST-1");
 
-    const res = await app.request("/api/mcp/tickets/TEST-2/activity", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("get_ticket_activity", { ref: "TEST-2" }, { Cookie: cookies });
     expect(body.activity.find((entry: { field: string | null }) => entry.field === "parentID")).toBeDefined();
   });
 });
 
-describe("GET /api/mcp/activity", () => {
+describe("get_activity", () => {
   beforeEach(setupProject);
 
   it("returns recent activity with stringified old/new values", async () => {
     await createTicketRow();
-    await app.request("/api/mcp/tickets/TEST-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ priority: "high" }),
-    });
+    await callToolForJSON("update_ticket", { ref: "TEST-1", priority: "high" }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/activity?project=TEST", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("get_activity", { project: "TEST" }, { Cookie: cookies });
     const priorityChange = body.activity.find((row: { field: string | null }) => row.field === "priority");
     expect(priorityChange).toBeDefined();
     expect(priorityChange.oldValue).toBe("medium");
@@ -660,84 +531,75 @@ describe("GET /api/mcp/activity", () => {
     expect(priorityChange.by).toBe("Test User");
   });
 
-  it("returns 400 when project is omitted", async () => {
-    const res = await app.request("/api/mcp/activity", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(400);
+  it("refuses a call without a project", async () => {
+    const result = await callTool("get_activity", {}, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
   it("caps limit at 100", async () => {
-    const res = await app.request("/api/mcp/activity?project=TEST&limit=200", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(400);
+    const result = await callTool("get_activity", { project: "TEST", limit: 200 }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("GET /api/mcp/projects/:key", () => {
+describe("get_project", () => {
   beforeEach(setupProject);
 
   it("returns the project with members, statuses, and labels", async () => {
-    const res = await app.request("/api/mcp/projects/TEST", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("get_project", { key: "TEST" }, { Cookie: cookies });
     expect(body.project.key).toBe("TEST");
     expect(body.project.members).toContainEqual({ name: "Test User", email: "test@test.com", role: "owner" });
     expect(body.project.statuses.map((status: { slug: string }) => status.slug)).toContain("in-progress");
     expect(body.project.labels.map((label: { name: string }) => label.name)).toContain("Bug");
   });
 
-  it("returns 404 for a project the user is not a member of", async () => {
+  it("hides a project the user is not a member of", async () => {
     const other = await createExtraUser("Other", "other@test.com");
     await createProject(other.cookies, { key: "OTHER", visibility: "private" });
-    const res = await app.request("/api/mcp/projects/OTHER", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(404);
+    const result = await callTool("get_project", { key: "OTHER" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/not found/i);
   });
 });
 
-describe("GET /api/mcp/projects/:key/members", () => {
+describe("list_members", () => {
   beforeEach(setupProject);
 
   it("returns just the member list", async () => {
-    const res = await app.request("/api/mcp/projects/TEST/members", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("list_members", { key: "TEST" }, { Cookie: cookies });
     expect(body.members).toEqual([{ name: "Test User", email: "test@test.com", role: "owner" }]);
   });
 });
 
-describe("GET /api/mcp/projects/:key/statuses", () => {
+describe("list_statuses", () => {
   beforeEach(setupProject);
 
   it("returns statuses ordered by category then name", async () => {
-    const res = await app.request("/api/mcp/projects/TEST/statuses", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("list_statuses", { key: "TEST" }, { Cookie: cookies });
     const categories = body.statuses.map((status: { category: string }) => status.category);
     expect(categories.indexOf("backlog")).toBeLessThan(categories.indexOf("active"));
     expect(categories.indexOf("active")).toBeLessThan(categories.indexOf("done"));
   });
 });
 
-describe("GET /api/mcp/projects/:key/labels", () => {
+describe("list_labels", () => {
   beforeEach(setupProject);
 
   it("returns labels alphabetised", async () => {
-    const res = await app.request("/api/mcp/projects/TEST/labels", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("list_labels", { key: "TEST" }, { Cookie: cookies });
     const names = body.labels.map((label: { name: string }) => label.name);
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
   });
 });
 
-describe("GET /api/mcp/projects/:key/stats", () => {
+describe("get_stats", () => {
   beforeEach(setupProject);
 
   it("returns total / open / closed counts and per-member breakdown keyed by name", async () => {
     await createTicketRow({ title: "One" });
     await createTicketRow({ title: "Two", statusSlug: "done" });
 
-    const res = await app.request("/api/mcp/projects/TEST/stats", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("get_stats", { key: "TEST" }, { Cookie: cookies });
     expect(body.stats.total).toBe(2);
     expect(body.stats.open).toBe(1);
     expect(body.stats.closed).toBe(1);
@@ -746,122 +608,71 @@ describe("GET /api/mcp/projects/:key/stats", () => {
   });
 });
 
-describe("GET /api/mcp/tickets sort", () => {
-  beforeEach(setupProject);
-
-  it("sorts by title ascending when sortBy=title", async () => {
-    await createTicketRow({ title: "Charlie" });
-    await createTicketRow({ title: "Alpha" });
-    await createTicketRow({ title: "Bravo" });
-
-    const res = await app.request("/api/mcp/tickets?project=TEST&sortBy=title&sortDirection=asc", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
-    expect(body.tickets.map((t: { title: string }) => t.title)).toEqual(["Alpha", "Bravo", "Charlie"]);
-  });
-
-  it("returns the most recent N when sortBy=updatedAt with perPage", async () => {
-    await createTicketRow({ title: "First" });
-    await new Promise(resolve => setTimeout(resolve, 5));
-    await createTicketRow({ title: "Second" });
-    await new Promise(resolve => setTimeout(resolve, 5));
-    await createTicketRow({ title: "Third" });
-
-    const res = await app.request("/api/mcp/tickets?project=TEST&sortBy=updatedAt&sortDirection=desc&perPage=2", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
-    expect(body.tickets.map((t: { title: string }) => t.title)).toEqual(["Third", "Second"]);
-  });
-
-  it("rejects an unknown sortBy", async () => {
-    const res = await app.request("/api/mcp/tickets?project=TEST&sortBy=nope", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(400);
-  });
-});
-
-describe("DELETE /api/mcp/tickets/:ref", () => {
+describe("delete_ticket", () => {
   beforeEach(setupProject);
 
   it("soft-deletes the ticket", async () => {
     await createTicketRow();
-    const res = await app.request("/api/mcp/tickets/TEST-1", { method: "DELETE", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
+    await callToolForJSON("delete_ticket", { ref: "TEST-1" }, { Cookie: cookies });
 
-    const detail = await app.request("/api/mcp/tickets/TEST-1", { method: "GET", headers: { Cookie: cookies } });
-    expect(detail.status).toBe(404);
+    const detail = await callTool("get_ticket", { ref: "TEST-1" }, { Cookie: cookies });
+    expect(detail.isError).toBe(true);
   });
 
-  it("returns 404 for a non-existent ticket", async () => {
-    const res = await app.request("/api/mcp/tickets/TEST-999", { method: "DELETE", headers: { Cookie: cookies } });
-    expect(res.status).toBe(404);
+  it("refuses a non-existent ticket", async () => {
+    const result = await callTool("delete_ticket", { ref: "TEST-999" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("POST /api/mcp/tickets/:ref/restore", () => {
+describe("restore_ticket", () => {
   beforeEach(setupProject);
 
   it("restores a soft-deleted ticket", async () => {
     await createTicketRow();
-    await app.request("/api/mcp/tickets/TEST-1", { method: "DELETE", headers: { Cookie: cookies } });
+    await callToolForJSON("delete_ticket", { ref: "TEST-1" }, { Cookie: cookies });
+    await callToolForJSON("restore_ticket", { ref: "TEST-1" }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1/restore", { method: "POST", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-
-    const detail = await app.request("/api/mcp/tickets/TEST-1", { method: "GET", headers: { Cookie: cookies } });
-    expect(detail.status).toBe(200);
+    const detail = await callTool("get_ticket", { ref: "TEST-1" }, { Cookie: cookies });
+    expect(detail.isError).toBe(false);
   });
 
-  it("returns 404 if the ticket is not in the trash", async () => {
+  it("refuses a ticket that is not in the trash", async () => {
     await createTicketRow();
-    const res = await app.request("/api/mcp/tickets/TEST-1/restore", { method: "POST", headers: { Cookie: cookies } });
-    expect(res.status).toBe(404);
+    const result = await callTool("restore_ticket", { ref: "TEST-1" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("POST /api/mcp/tickets/:ref/clone", () => {
+describe("clone_ticket", () => {
   beforeEach(setupProject);
 
   it("clones the source ticket with overrides applied", async () => {
     await createTicketRow({ title: "Source", priority: "high", labels: ["Bug"] });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1/clone", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ title: "Clone" }),
-    });
-
-    expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = await callToolForJSON("clone_ticket", { ref: "TEST-1", title: "Clone" }, { Cookie: cookies });
     expect(body.ticket.title).toBe("Clone");
     expect(body.ticket.priority).toBe("high");
     expect(body.ticket.labels).toEqual(["Bug"]);
     expect(body.ticket.ref).toBe("TEST-2");
   });
 
-  it("returns 400 for an unknown statusSlug override", async () => {
+  it("refuses an unknown statusSlug override", async () => {
     await createTicketRow();
-    const res = await app.request("/api/mcp/tickets/TEST-1/clone", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ title: "x", statusSlug: "nope" }),
-    });
-    expect(res.status).toBe(400);
+    const result = await callTool("clone_ticket", { ref: "TEST-1", title: "x", statusSlug: "nope" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("GET /api/mcp/tickets/:ref/activity", () => {
+describe("get_ticket_activity for one ticket", () => {
   beforeEach(setupProject);
 
   it("returns only activity for the requested ticket", async () => {
     await createTicketRow({ title: "Watched" });
     await createTicketRow({ title: "Ignored" });
-    await app.request("/api/mcp/tickets/TEST-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ priority: "high" }),
-    });
+    await callToolForJSON("update_ticket", { ref: "TEST-1", priority: "high" }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1/activity", { method: "GET", headers: { Cookie: cookies } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("get_ticket_activity", { ref: "TEST-1" }, { Cookie: cookies });
     expect(body.activity.every((row: { ref: string }) => row.ref === "TEST-1")).toBe(true);
     expect(body.activity.some((row: { field: string | null }) => row.field === "priority")).toBe(true);
   });
@@ -874,66 +685,44 @@ describe("ticket links", () => {
     await createTicketRow({ title: "Source" });
     await createTicketRow({ title: "Target" });
 
-    const add = await app.request("/api/mcp/tickets/TEST-1/links", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ target: "TEST-2", linkType: "blocks" }),
-    });
-    expect(add.status).toBe(201);
-    const addBody = await add.json();
+    const addBody = await callToolForJSON("add_link", { ref: "TEST-1", target: "TEST-2", linkType: "blocks" }, { Cookie: cookies });
     expect(addBody.link).toEqual({ ref: "TEST-2", title: "Target", status: "Backlog", linkType: "blocks", direction: "outgoing" });
 
-    const list = await app.request("/api/mcp/tickets/TEST-1/links", { method: "GET", headers: { Cookie: cookies } });
-    const listBody = await list.json();
+    const listBody = await callToolForJSON("list_links", { ref: "TEST-1" }, { Cookie: cookies });
     expect(listBody.links).toHaveLength(1);
     expect(listBody.links[0].direction).toBe("outgoing");
 
-    const remove = await app.request("/api/mcp/tickets/TEST-1/links?target=TEST-2&linkType=blocks", { method: "DELETE", headers: { Cookie: cookies } });
-    expect(remove.status).toBe(204);
+    await callToolForJSON("remove_link", { ref: "TEST-1", target: "TEST-2", linkType: "blocks" }, { Cookie: cookies });
 
-    const after = await app.request("/api/mcp/tickets/TEST-1/links", { method: "GET", headers: { Cookie: cookies } });
-    const afterBody = await after.json();
+    const afterBody = await callToolForJSON("list_links", { ref: "TEST-1" }, { Cookie: cookies });
     expect(afterBody.links).toEqual([]);
   });
 
   it("shows the inverse direction from the target side", async () => {
     await createTicketRow({ title: "Source" });
     await createTicketRow({ title: "Target" });
-    await app.request("/api/mcp/tickets/TEST-1/links", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ target: "TEST-2", linkType: "blocks" }),
-    });
+    await callToolForJSON("add_link", { ref: "TEST-1", target: "TEST-2", linkType: "blocks" }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/tickets/TEST-2/links", { method: "GET", headers: { Cookie: cookies } });
-    const body = await res.json();
+    const body = await callToolForJSON("list_links", { ref: "TEST-2" }, { Cookie: cookies });
     expect(body.links).toHaveLength(1);
     expect(body.links[0].direction).toBe("incoming");
     expect(body.links[0].ref).toBe("TEST-1");
   });
 
-  it("returns 409 when adding a duplicate link", async () => {
+  it("refuses a duplicate link", async () => {
     await createTicketRow({ title: "Source" });
     await createTicketRow({ title: "Target" });
-    await app.request("/api/mcp/tickets/TEST-1/links", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ target: "TEST-2", linkType: "blocks" }),
-    });
+    await callToolForJSON("add_link", { ref: "TEST-1", target: "TEST-2", linkType: "blocks" }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/tickets/TEST-1/links", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ target: "TEST-2", linkType: "blocks" }),
-    });
-    expect(res.status).toBe(409);
+    const result = await callTool("add_link", { ref: "TEST-1", target: "TEST-2", linkType: "blocks" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 404 when removing a link that does not exist", async () => {
+  it("refuses to remove a link that does not exist", async () => {
     await createTicketRow({ title: "Source" });
     await createTicketRow({ title: "Target" });
-    const res = await app.request("/api/mcp/tickets/TEST-1/links?target=TEST-2&linkType=blocks", { method: "DELETE", headers: { Cookie: cookies } });
-    expect(res.status).toBe(404);
+    const result = await callTool("remove_link", { ref: "TEST-1", target: "TEST-2", linkType: "blocks" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
@@ -947,31 +736,27 @@ describe("ticket link visibility", () => {
   });
 
   function addLink(target: string, authCookies: string) {
-    return app.request("/api/mcp/tickets/TEST-1/links", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: authCookies },
-      body: JSON.stringify({ target, linkType: "blocks" }),
-    });
+    return callTool("add_link", { ref: "TEST-1", target, linkType: "blocks" }, { Cookie: authCookies });
   }
 
   it("refuses to add a link to a ticket in a private project", async () => {
-    const res = await addLink("PRIV-1", viewerCookies);
+    const result = await addLink("PRIV-1", viewerCookies);
 
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ message: "Ticket PRIV-1 not found." });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/not found/i);
   });
 
   it("refuses to add a link to a private ticket in a public project", async () => {
-    const res = await addLink("PUB-2", viewerCookies);
+    const result = await addLink("PUB-2", viewerCookies);
 
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ message: "Ticket PUB-2 not found." });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/not found/i);
   });
 
   it("adds a link to a public ticket in a public project", async () => {
-    const res = await addLink("PUB-1", viewerCookies);
+    const result = await addLink("PUB-1", viewerCookies);
 
-    expect(res.status).toBe(201);
+    expect(result.isError).toBe(false);
   });
 
   describe("listing links", () => {
@@ -982,8 +767,7 @@ describe("ticket link visibility", () => {
     });
 
     async function listRefs(headers: Record<string, string>) {
-      const res = await app.request("/api/mcp/tickets/TEST-1/links", { method: "GET", headers });
-      const body = await res.json();
+      const body = await callToolForJSON("list_links", { ref: "TEST-1" }, headers);
       return { text: JSON.stringify(body), refs: body.links.map((link: { ref: string }) => link.ref).sort() };
     }
 
@@ -1014,20 +798,19 @@ describe("ticket link visibility", () => {
       await addLink("PUB-2", cookies);
     });
 
-    async function fetchText(path: string, headers: Record<string, string>) {
-      const res = await app.request(path, { method: "GET", headers });
-      return JSON.stringify(await res.json());
+    async function fetchText(name: string, args: Record<string, unknown>, headers: Record<string, string>) {
+      return JSON.stringify(await callToolForJSON(name, args, headers));
     }
 
     it("leaves out ticket activity that names a ticket the caller cannot see", async () => {
-      const text = await fetchText("/api/mcp/tickets/TEST-1/activity", { Cookie: viewerCookies });
+      const text = await fetchText("get_ticket_activity", { ref: "TEST-1" }, { Cookie: viewerCookies });
 
       expect(text).toContain("Visible public ticket");
       for (const title of hiddenTitles) expect(text).not.toContain(title);
     });
 
     it("leaves out project activity that names a ticket the caller cannot see", async () => {
-      const text = await fetchText("/api/mcp/activity?project=TEST", { Cookie: viewerCookies });
+      const text = await fetchText("get_activity", { project: "TEST" }, { Cookie: viewerCookies });
 
       expect(text).toContain("Visible public ticket");
       for (const title of hiddenTitles) expect(text).not.toContain(title);
@@ -1037,7 +820,7 @@ describe("ticket link visibility", () => {
       const { user } = await createServiceUser();
       const { token } = await createTokenForUser(user.id);
 
-      const text = await fetchText("/api/mcp/tickets/TEST-1/activity", { Authorization: `Bearer ${token}` });
+      const text = await fetchText("get_ticket_activity", { ref: "TEST-1" }, { Authorization: `Bearer ${token}` });
 
       for (const title of hiddenTitles) expect(text).toContain(title);
     });
@@ -1046,67 +829,46 @@ describe("ticket link visibility", () => {
   it("refuses to remove a link to a ticket the caller cannot see", async () => {
     await addLink("PRIV-1", cookies);
 
-    const res = await app.request("/api/mcp/tickets/TEST-1/links?target=PRIV-1&linkType=blocks", { method: "DELETE", headers: { Cookie: viewerCookies } });
+    const result = await callTool("remove_link", { ref: "TEST-1", target: "PRIV-1", linkType: "blocks" }, { Cookie: viewerCookies });
 
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ message: "Ticket PRIV-1 not found." });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/not found/i);
   });
 });
 
-describe("POST /api/mcp/tickets parentTicketRef", () => {
+describe("create_ticket parentTicketRef", () => {
   beforeEach(setupProject);
 
   it("creates a ticket with a parent ref in the same project", async () => {
     await createTicketRow({ title: "Parent" });
 
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "Child", parentTicketRef: "TEST-1" }),
-    });
-
-    expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = await callToolForJSON("create_ticket", { project: "TEST", title: "Child", parentTicketRef: "TEST-1" }, { Cookie: cookies });
     expect(body.ticket.ref).toBe("TEST-2");
 
     const parentRes = await app.request("/api/projects/TEST/tickets/1", { headers: { Cookie: cookies } });
     const parentBody = await parentRes.json();
-    expect(parentBody.ticket.children.map((c: { title: string }) => c.title)).toEqual(["Child"]);
+    expect(parentBody.ticket.children.map((child: { title: string }) => child.title)).toEqual(["Child"]);
   });
 
   it("ignores parentTicketRef when set to null on create", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "Lone", parentTicketRef: null }),
-    });
+    const body = await callToolForJSON("create_ticket", { project: "TEST", title: "Lone", parentTicketRef: null }, { Cookie: cookies });
 
-    expect(res.status).toBe(201);
-    const body = await res.json();
     const detail = await app.request(`/api/projects/TEST/tickets/${body.ticket.ref.split("-")[1]}`, { headers: { Cookie: cookies } });
     const detailBody = await detail.json();
     expect(detailBody.ticket.parent).toBeNull();
   });
 
-  it("returns 404 for an unknown parent ref", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "Child", parentTicketRef: "TEST-999" }),
-    });
-    expect(res.status).toBe(404);
+  it("refuses an unknown parent ref", async () => {
+    const result = await callTool("create_ticket", { project: "TEST", title: "Child", parentTicketRef: "TEST-999" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 400 for a malformed parent ref", async () => {
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "Child", parentTicketRef: "not-a-ref" }),
-    });
-    expect(res.status).toBe(400);
+  it("refuses a malformed parent ref", async () => {
+    const result = await callTool("create_ticket", { project: "TEST", title: "Child", parentTicketRef: "not-a-ref" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 
-  it("returns 400 when the parent is in a different project", async () => {
+  it("refuses a parent in a different project", async () => {
     const other = await createExtraUser("Other Owner", "other-owner@test.com");
     const otherProject = await createProject(other.cookies, { key: "OTHR", name: "Other Project" });
     await db.insert(projectMembers).values({ projectID: otherProject.id, userID, role: "member" });
@@ -1122,28 +884,19 @@ describe("POST /api/mcp/tickets parentTicketRef", () => {
       body: JSON.stringify({ title: "Foreign parent", statusID: otherStatus[0].id }),
     });
 
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ project: "TEST", title: "Child", parentTicketRef: "OTHR-1" }),
-    });
-    expect(res.status).toBe(400);
+    const result = await callTool("create_ticket", { project: "TEST", title: "Child", parentTicketRef: "OTHR-1" }, { Cookie: cookies });
+    expect(result.isError).toBe(true);
   });
 });
 
-describe("PATCH /api/mcp/tickets/:ref parentTicketRef", () => {
+describe("update_ticket parentTicketRef", () => {
   beforeEach(setupProject);
 
   it("sets a parent on an existing ticket", async () => {
     await createTicketRow({ title: "Parent" });
     await createTicketRow({ title: "Orphan" });
 
-    const res = await app.request("/api/mcp/tickets/TEST-2", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ parentTicketRef: "TEST-1" }),
-    });
-    expect(res.status).toBe(200);
+    await callToolForJSON("update_ticket", { ref: "TEST-2", parentTicketRef: "TEST-1" }, { Cookie: cookies });
 
     const detail = await app.request("/api/projects/TEST/tickets/2", { headers: { Cookie: cookies } });
     const body = await detail.json();
@@ -1153,18 +906,9 @@ describe("PATCH /api/mcp/tickets/:ref parentTicketRef", () => {
   it("clears the parent when parentTicketRef is null", async () => {
     await createTicketRow({ title: "Parent" });
     await createTicketRow({ title: "Child" });
-    await app.request("/api/mcp/tickets/TEST-2", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ parentTicketRef: "TEST-1" }),
-    });
+    await callToolForJSON("update_ticket", { ref: "TEST-2", parentTicketRef: "TEST-1" }, { Cookie: cookies });
 
-    const res = await app.request("/api/mcp/tickets/TEST-2", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ parentTicketRef: null }),
-    });
-    expect(res.status).toBe(200);
+    await callToolForJSON("update_ticket", { ref: "TEST-2", parentTicketRef: null }, { Cookie: cookies });
 
     const detail = await app.request("/api/projects/TEST/tickets/2", { headers: { Cookie: cookies } });
     const body = await detail.json();
@@ -1172,20 +916,22 @@ describe("PATCH /api/mcp/tickets/:ref parentTicketRef", () => {
   });
 });
 
-describe("MCP routes via bearer token", () => {
+describe("MCP bearer token", () => {
   beforeEach(setupProject);
 
   it("authenticates with a valid bearer token", async () => {
     const { token } = await createTokenForUser(userID);
-    const res = await app.request("/api/mcp/projects", { method: "GET", headers: { Authorization: `Bearer ${token}` } });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("list_projects", {}, { Authorization: `Bearer ${token}` });
     expect(body.projects).toEqual([{ key: "TEST", name: "Test Project" }]);
   });
 
   it("rejects an expired bearer token", async () => {
     const { token } = await createTokenForUser(userID, { expiresAt: new Date(Date.now() - 1000) });
-    const res = await app.request("/api/mcp/projects", { method: "GET", headers: { Authorization: `Bearer ${token}` } });
+    const res = await app.request("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
+    });
     expect(res.status).toBe(401);
   });
 });
