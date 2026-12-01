@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import app from "../index";
 import { db } from "../db";
 import { apiTokens, users } from "../db/schema";
-import { createAuthenticatedUser, createProject, createServiceUser, createTokenForUser, resetDatabase } from "./helpers";
+import { callToolForJSON, createAuthenticatedUser, createProject, createServiceUser, createTokenForUser, resetDatabase } from "./helpers";
 
 const RAW_TOKEN_HEX = /^[a-f0-9]{64}$/;
 
@@ -175,9 +175,7 @@ describe("Service user access", () => {
     await createProject(humanCookies, { key: "PUB", visibility: "public" });
     await createProject(humanCookies, { key: "PRIV", visibility: "private" });
 
-    const res = await app.request("/api/mcp/projects", { method: "GET", headers: bearer(serviceUserToken) });
-    expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await callToolForJSON("list_projects", {}, bearer(serviceUserToken));
     const keys = body.projects.map((project: { key: string }) => project.key).sort();
     expect(keys).toEqual(["PRIV", "PUB"]);
   });
@@ -185,13 +183,7 @@ describe("Service user access", () => {
   it("can create a ticket in a private project they aren't a member of", async () => {
     await createProject(humanCookies, { key: "PRIV", visibility: "private" });
 
-    const res = await app.request("/api/mcp/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...bearer(serviceUserToken) },
-      body: JSON.stringify({ project: "PRIV", title: "From service user" }),
-    });
-    expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = await callToolForJSON("create_ticket", { project: "PRIV", title: "From service user" }, bearer(serviceUserToken));
     expect(body.ticket).toMatchObject({ title: "From service user" });
   });
 });
