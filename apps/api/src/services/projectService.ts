@@ -153,6 +153,7 @@ export class ProjectService {
       metadata: projects.metadata,
       visibility: projects.visibility,
       showOnHomePage: projects.showOnHomePage,
+      hiddenFromKeys: projects.hiddenFromKeys,
       ownerID: projects.ownerID,
       createdAt: projects.createdAt,
       updatedAt: projects.updatedAt,
@@ -275,6 +276,7 @@ export class ProjectService {
       metadata: Record<string, unknown>;
       visibility: "public" | "private";
       showOnHomePage?: boolean;
+      hiddenFromKeys?: boolean;
     }
   ) {
     const [project] = await db.update(projects).set(data).where(eq(projects.id, projectID)).returning();

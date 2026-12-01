@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { projectMembers, projects, tickets } from "../db/schema";
 import { requireCondition } from "./sql";
@@ -24,6 +24,8 @@ export type ProjectRole = "owner" | "member";
 
 export type Role = {
   memberships: Map<string, ProjectRole>;
+  /** Projects hidden from the key the request came through. Always empty for a signed-in session. */
+  hiddenProjectIDs: string[];
 };
 
 /**
@@ -34,7 +36,19 @@ export type Role = {
  */
 export async function loadRole(userID: string): Promise<Role> {
   const memberRows = await db.select({ projectID: projectMembers.projectID, role: projectMembers.role }).from(projectMembers).where(eq(projectMembers.userID, userID));
-  return { memberships: new Map(memberRows.map(row => [row.projectID, row.role])) };
+  return { memberships: new Map(memberRows.map(row => [row.projectID, row.role])), hiddenProjectIDs: [] };
+}
+
+/**
+ * Loads a {@link Role} for a request made with a key. Projects hidden from keys are left out of
+ * the memberships and listed in `hiddenProjectIDs`, so every check treats them as if they don't exist.
+ * @param userID The key owner's UUID
+ */
+export async function loadKeyRole(userID: string): Promise<Role> {
+  const [role, hiddenRows] = await Promise.all([loadRole(userID), db.select({ id: projects.id }).from(projects).where(eq(projects.hiddenFromKeys, true))]);
+  const hiddenProjectIDs = hiddenRows.map(row => row.id);
+  const memberships = new Map([...role.memberships].filter(([projectID]) => !hiddenProjectIDs.includes(projectID)));
+  return { memberships, hiddenProjectIDs };
 }
 
 /**
@@ -46,6 +60,7 @@ export async function loadRole(userID: string): Promise<Role> {
  * the visibility check entirely.
  */
 export function canView(role: Role | undefined, project: { id: string; visibility: "public" | "private" }, ticket?: { visibility: "public" | "private" }): boolean {
+  if (role?.hiddenProjectIDs.includes(project.id)) return false;
   if (role?.memberships.has(project.id)) return true;
   if (project.visibility !== "public") return false;
   if (ticket && ticket.visibility !== "public") return false;
@@ -58,13 +73,15 @@ export function canView(role: Role | undefined, project: { id: string; visibilit
  *
  * Anonymous viewers see only public tickets in public projects. Authed
  * non-members see the same plus everything in any project they are a member
- * of (regardless of that project's visibility).
+ * of (regardless of that project's visibility). A request made with a key
+ * never sees a project hidden from keys.
  */
 export function visibilityWhere(role: Role | undefined): SQL | undefined {
   const publicClause = requireCondition(and(eq(projects.visibility, "public"), eq(tickets.visibility, "public")));
   const memberIDs = role ? Array.from(role.memberships.keys()) : [];
-  if (memberIDs.length === 0) return publicClause;
-  return requireCondition(or(publicClause, inArray(projects.id, memberIDs)));
+  const visible = memberIDs.length === 0 ? publicClause : requireCondition(or(publicClause, inArray(projects.id, memberIDs)));
+  if (!role?.hiddenProjectIDs.length) return visible;
+  return requireCondition(and(visible, notInArray(projects.id, role.hiddenProjectIDs)));
 }
 
 /**

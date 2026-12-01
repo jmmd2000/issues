@@ -14,6 +14,7 @@
     description: project.description ?? "",
     visibility: project.visibility,
     showOnHomePage: project.showOnHomePage,
+    hiddenFromKeys: project.hiddenFromKeys,
     repo: project.repo ?? "",
     metadata: project.metadata ?? {},
   });
@@ -37,6 +38,7 @@
           description: form.description,
           visibility: form.visibility,
           showOnHomePage: form.showOnHomePage,
+          hiddenFromKeys: form.hiddenFromKeys,
           repo: form.repo.trim() === "" ? null : form.repo,
           stack: getStackItems(stackInput),
           metadata: form.metadata,
@@ -113,6 +115,20 @@
       </div>
     </div>
   {/if}
+
+  <div class="form-row">
+    <div class="form-row-copy">
+      <span id="hiddenFromKeys-label" class="form-row-label">Hide from keys</span>
+      <p id="hiddenFromKeys-help" class="form-row-help">AI assistants using a key can't see this project or its tickets, and links to its tickets are left out.</p>
+    </div>
+
+    <div>
+      <Toggle bind:checked={form.hiddenFromKeys} ariaLabel="Hide from keys" />
+      {#if fieldErrors.hiddenFromKeys}
+        <span class="field-error">{fieldErrors.hiddenFromKeys}</span>
+      {/if}
+    </div>
+  </div>
 
   <div>
     <label for="projectRepo" class="form-label">Repository URL</label>
