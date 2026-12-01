@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { formatTicketRef, parseTicketRef, STATUS_CATEGORIES } from "@issues/shared";
 import type { LinkType } from "@issues/shared";
 import { db } from "../db";
-import { comments, labels, projectMembers, projects, statuses, ticketLabels, ticketLinks, tickets, users } from "../db/schema";
+import { comments, labels, projects, statuses, ticketLabels, ticketLinks, tickets, users } from "../db/schema";
 import type { Role } from "../lib/access";
 import type {
   ActivityValue,
@@ -12,17 +12,19 @@ import type {
   CompactComment,
   CompactLabel,
   CompactLink,
-  CompactMember,
   CompactProject,
   CompactProjectDetail,
   CompactSearchPage,
   CompactStats,
   CompactStatus,
   CompactTicket,
+  CompactSubticket,
   CompactTicketDetail,
+  CompactTrashedTicket,
   Priority,
   SearchSortColumn,
   SearchSortDirection,
+  StatusCategory,
 } from "../lib/types";
 import { ActivityService } from "./activityService";
 import { AttachmentService } from "./attachmentService";
@@ -32,18 +34,30 @@ import { SearchService } from "./searchService";
 import { TicketLinkService } from "./ticketLinkService";
 import { TicketService } from "./ticketService";
 import { TicketCreation } from "./tickets/creation";
+import { TicketListing } from "./tickets/listing";
 import { TicketTrash } from "./tickets/trash";
 
-const DESCRIPTION_EXCERPT_LENGTH = 200;
 const SEARCH_PER_PAGE_DEFAULT = 25;
 export const SEARCH_PER_PAGE_MAX = 50;
 const ACTIVITY_LIMIT_DEFAULT = 30;
 export const ACTIVITY_LIMIT_MAX = 100;
 
+/** The extra lists `getTicket` can return with a ticket. */
+export const TICKET_INCLUDES = ["comments", "links", "subtickets"] as const;
+export type TicketInclude = (typeof TICKET_INCLUDES)[number];
+
+export type McpTicketBundle = {
+  ticket: CompactTicketDetail;
+  comments?: CompactComment[];
+  links?: CompactLink[];
+  subtickets?: CompactSubticket[];
+};
+
 export type McpSearchParams = {
   q?: string;
   projectKey?: string;
   statusSlugs?: string[];
+  statusCategories?: StatusCategory[];
   priorities?: Priority[];
   labelNames?: string[];
   assigneeNames?: string[];
@@ -100,15 +114,6 @@ function toYYYYMMDD(value: Date | string): string {
   return date.toISOString().slice(0, 10);
 }
 
-function excerptDescription(text: string): string {
-  const normalised = text.replace(/\s+/g, " ").trim();
-  if (normalised.length <= DESCRIPTION_EXCERPT_LENGTH) return normalised;
-  const clipped = normalised.slice(0, DESCRIPTION_EXCERPT_LENGTH).trimEnd();
-  const lastSpace = clipped.lastIndexOf(" ");
-  const boundary = lastSpace > DESCRIPTION_EXCERPT_LENGTH * 0.6 ? lastSpace : clipped.length;
-  return `${clipped.slice(0, boundary)}...`;
-}
-
 function stringifyActivityValue(value: ActivityValue | null): string | null {
   if (!value) return null;
   if (value.value !== undefined) return value.value;
@@ -153,6 +158,7 @@ export class McpService {
         q: params.q,
         projectKey: params.projectKey,
         statusSlugs: params.statusSlugs,
+        statusCategories: params.statusCategories,
         priorities: params.priorities,
         labelNames: params.labelNames,
         assigneeIDs,
@@ -183,20 +189,18 @@ export class McpService {
   }
 
   /**
-   * Fetches one ticket by its `ref` and returns compact detail. Description is
-   * excerpted; comments are returned via {@link McpService.listComments}.
-   * @param userID Authenticated user
+   * Fetches one ticket by its `ref`, with its full description. It can also
+   * return the ticket's comments, links and subtickets in the same call.
+   * @param role The caller's role
    * @param ref Ticket ref string, e.g. "DASH-12"
-   * @returns Compact ticket detail
+   * @param include The extra lists to return
+   * @returns The ticket, and each list that was asked for
    */
-  static async getTicket(role: Role, ref: string, options: { full?: boolean } = {}): Promise<{ ticket: CompactTicketDetail }> {
+  static async getTicket(role: Role, ref: string, include: readonly TicketInclude[] = []): Promise<McpTicketBundle> {
     const { project, number } = await McpService.resolveTicketRef(role, ref);
     const ticket = await TicketService.getTicketByNumber(project.id, number);
 
-    const truncated = !options.full && ticket.description.length > DESCRIPTION_EXCERPT_LENGTH;
-    const description = options.full ? ticket.description : excerptDescription(ticket.description);
-
-    return {
+    const bundle: McpTicketBundle = {
       ticket: {
         ref: formatTicketRef(project.key, ticket.number),
         title: ticket.title,
@@ -205,13 +209,24 @@ export class McpService {
         labels: ticket.labels.map(label => label.name).sort((a, b) => a.localeCompare(b)),
         created: toYYYYMMDD(ticket.createdAt),
         updated: toYYYYMMDD(ticket.updatedAt),
-        description,
-        descriptionTruncated: truncated,
+        description: ticket.description,
         assignee: ticket.assignee?.name ?? null,
         reporter: ticket.reporter.name,
         parentTicketRef: ticket.parent ? formatTicketRef(project.key, ticket.parent.number) : null,
       },
     };
+
+    if (include.includes("subtickets")) {
+      bundle.subtickets = ticket.children.map(child => ({
+        ref: formatTicketRef(project.key, child.number),
+        title: child.title,
+        status: child.status.name,
+        priority: child.priority,
+      }));
+    }
+    if (include.includes("links")) bundle.links = (await McpService.listLinks(role, ref)).links;
+    if (include.includes("comments")) bundle.comments = (await McpService.listComments(role, ref)).comments;
+    return bundle;
   }
 
   /**
@@ -380,41 +395,6 @@ export class McpService {
   }
 
   /**
-   * Lists project members by name + email + role. Subset of `getProject`
-   * for callers that only need to know who can be assigned.
-   */
-  static async listMembers(role: Role, projectKey: string): Promise<{ members: CompactMember[] }> {
-    const project = await McpService.resolveProject(role, projectKey);
-    const rows = await db
-      .select({ name: users.name, email: users.email, role: projectMembers.role })
-      .from(projectMembers)
-      .innerJoin(users, eq(projectMembers.userID, users.id))
-      .where(eq(projectMembers.projectID, project.id))
-      .orderBy(asc(users.name));
-    return { members: rows };
-  }
-
-  /**
-   * Lists status definitions in display order (category, then name).
-   * Subset of `getProject` for callers that only need to know valid slugs.
-   */
-  static async listStatuses(role: Role, projectKey: string): Promise<{ statuses: CompactStatus[] }> {
-    const project = await McpService.resolveProject(role, projectKey);
-    const rows = await db.select({ name: statuses.name, slug: statuses.slug, category: statuses.category }).from(statuses).where(eq(statuses.projectID, project.id));
-    return { statuses: rows.sort(McpService.compareStatuses).map(McpService.toCompactStatus) };
-  }
-
-  /**
-   * Lists label definitions alphabetically. Subset of `getProject` for
-   * callers that only need to know valid label names.
-   */
-  static async listLabels(role: Role, projectKey: string): Promise<{ labels: CompactLabel[] }> {
-    const project = await McpService.resolveProject(role, projectKey);
-    const rows = await db.select({ name: labels.name, colour: labels.colour }).from(labels).where(eq(labels.projectID, project.id)).orderBy(asc(labels.name));
-    return { labels: rows };
-  }
-
-  /**
    * Returns ticket counts for a project, including a per-member breakdown
    * keyed by user name (not ID) so an assistant can read it.
    */
@@ -472,6 +452,27 @@ export class McpService {
     const context = await McpService.resolveTicketRef(role, ref);
     await TicketTrash.softDeleteTicket(context.ticketID, context.project.id, userID);
     return { ref: formatTicketRef(context.project.key, context.number) };
+  }
+
+  /**
+   * Lists the tickets in a project's trash, most recently trashed first.
+   * @param role The caller's role
+   * @param projectKey The project key
+   * @param page The page, starting at 1
+   * @param perPage Tickets per page
+   * @returns One page of trashed tickets, and the total
+   */
+  static async listTrash(role: Role, projectKey: string, page = 1, perPage = SEARCH_PER_PAGE_DEFAULT): Promise<{ tickets: CompactTrashedTicket[]; total: number }> {
+    const project = await McpService.resolveProject(role, projectKey);
+    const result = await TicketListing.listTrashForProject(project.id, { page, perPage, sortBy: "updatedAt", sortDirection: "desc" });
+    return {
+      tickets: result.tickets.map(ticket => ({
+        ref: formatTicketRef(project.key, ticket.number),
+        title: ticket.title,
+        trashed: toYYYYMMDD(ticket.deletedAt ?? ticket.updatedAt),
+      })),
+      total: result.total,
+    };
   }
 
   /**

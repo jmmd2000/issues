@@ -4,7 +4,7 @@ import { labels as labelsTable, projectMembers, projects, statuses, ticketLabels
 import { visibilityWhere, type Role } from "../lib/access";
 import { STATUS_CATEGORIES } from "../lib/constants";
 import { requireCondition } from "../lib/sql";
-import type { Priority, SearchFilterOptions, SearchHighlightPart, SearchResult, SearchSortColumn, SearchSortDirection, Visibility } from "../lib/types";
+import type { Priority, SearchFilterOptions, SearchHighlightPart, SearchResult, SearchSortColumn, SearchSortDirection, StatusCategory, Visibility } from "../lib/types";
 
 const HIGHLIGHT_START = "[[issues-highlight-start]]";
 const HIGHLIGHT_END = "[[issues-highlight-end]]";
@@ -15,6 +15,7 @@ export type SearchParams = {
   q?: string;
   projectKey?: string;
   statusSlugs?: string[];
+  statusCategories?: StatusCategory[];
   priorities?: Priority[];
   labelNames?: string[];
   assigneeIDs?: string[];
@@ -61,6 +62,11 @@ function projectKeyCondition(projectKey?: string): SQL | undefined {
 function textSearchCondition(query?: string): SQL | undefined {
   if (!query) return undefined;
   return sql`${tickets.descriptionSearch} @@ websearch_to_tsquery('english', ${query})`;
+}
+
+function statusCategoryCondition(statusCategories?: StatusCategory[]): SQL | undefined {
+  if (!statusCategories?.length) return undefined;
+  return inArray(statuses.category, statusCategories);
 }
 
 function statusCondition(statusSlugs?: string[]): SQL | undefined {
@@ -228,6 +234,7 @@ export class SearchService {
       projectKeyCondition(params.projectKey),
       textSearchCondition(query),
       statusCondition(params.statusSlugs),
+      statusCategoryCondition(params.statusCategories),
       priorityCondition(params.priorities),
       assigneeCondition(params.assigneeIDs),
       labelCondition(params.labelNames),

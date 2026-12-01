@@ -1,9 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { PRIORITIES } from "@issues/shared";
+import { PRIORITIES, STATUS_CATEGORIES } from "@issues/shared";
 import { SEARCH_SORT_COLUMNS, SEARCH_SORT_DIRECTIONS } from "../../lib/constants";
-import type { CompactTicketDetail } from "../../lib/types";
-import { McpService, SEARCH_PER_PAGE_MAX } from "../../services/mcpService";
+import { McpService, SEARCH_PER_PAGE_MAX, TICKET_INCLUDES, type McpTicketBundle } from "../../services/mcpService";
 import type { McpCaller } from "../caller";
 import { assigneeName, DELETES, labelName, projectKey, READ_ONLY, statusSlug, ticketDescription, ticketRef, ticketTitle, WRITES } from "../inputs";
 import { markdownResult, runTool } from "../respond";
@@ -14,6 +13,7 @@ const searchInput = {
   q: z.string().trim().min(1).max(200).optional().describe("Full-text query against title and description."),
   project: projectKey.optional().describe("Project key to scope the search to, e.g. 'DASH'."),
   status: z.array(statusSlug).optional().describe("Status slugs to filter by (e.g. ['in-progress'])."),
+  statusCategory: z.array(z.enum(STATUS_CATEGORIES)).optional().describe("Status categories to filter by. ['backlog', 'active'] is every open ticket, whatever its status is called."),
   priority: z.array(priority).optional().describe("Priority levels to filter by."),
   label: z.array(labelName).optional().describe("Label names to filter by."),
   assignee: z.array(assigneeName).optional().describe("Assignee names to filter by."),
@@ -26,7 +26,7 @@ const searchInput = {
 
 const getInput = {
   ref: ticketRef.describe("Ticket ref, e.g. 'DASH-12'."),
-  full: z.boolean().optional().describe("If true, return the full description instead of the 200-char excerpt. Response carries `descriptionTruncated` either way."),
+  include: z.array(z.enum(TICKET_INCLUDES)).optional().describe("Extra lists to return with the ticket in the same call: 'comments', 'links' and 'subtickets'."),
 };
 
 const createInput = {
@@ -68,20 +68,48 @@ const cloneInput = {
 };
 
 /**
- * Renders a ticket as Markdown, which an assistant reads more easily than JSON.
- * @param detail The ticket to render
+ * Renders a ticket, and any lists that came with it, as Markdown, which an assistant reads more easily than JSON.
+ * @param bundle The ticket and its lists
  * @returns The Markdown text
  */
-export function renderTicketDetail(detail: CompactTicketDetail): string {
-  const headerParts = [`Status: ${detail.status}`, `Priority: ${detail.priority}`, `Created: ${detail.created}`, `Updated: ${detail.updated}`];
-  const labels = detail.labels.length ? `Labels: ${detail.labels.join(", ")}` : "Labels: (none)";
-  const assignee = detail.assignee ?? "(unassigned)";
-  const parent = detail.parentTicketRef ?? "(none)";
-  const bodyLines = detail.description ? [detail.description] : ["(no description)"];
-  if (detail.descriptionTruncated) bodyLines.push("", "_Description truncated. Call get_ticket with full: true for the full body._");
-  return [`# ${detail.ref}  ${detail.title}`, "", headerParts.join("  |  "), labels, `Reporter: ${detail.reporter}  |  Assignee: ${assignee}`, `Parent: ${parent}`, "", "---", "", ...bodyLines].join(
-    "\n"
-  );
+export function renderTicketDetail(bundle: McpTicketBundle): string {
+  const { ticket } = bundle;
+  const headerParts = [`Status: ${ticket.status}`, `Priority: ${ticket.priority}`, `Created: ${ticket.created}`, `Updated: ${ticket.updated}`];
+  const labels = ticket.labels.length ? `Labels: ${ticket.labels.join(", ")}` : "Labels: (none)";
+  const assignee = ticket.assignee ?? "(unassigned)";
+  const parent = ticket.parentTicketRef ?? "(none)";
+  const lines = [
+    `# ${ticket.ref}  ${ticket.title}`,
+    "",
+    headerParts.join("  |  "),
+    labels,
+    `Reporter: ${ticket.reporter}  |  Assignee: ${assignee}`,
+    `Parent: ${parent}`,
+    "",
+    "---",
+    "",
+    ticket.description || "(no description)",
+  ];
+
+  if (bundle.subtickets) {
+    lines.push("", "## Subtickets", "");
+    if (!bundle.subtickets.length) lines.push("(none)");
+    for (const subticket of bundle.subtickets) lines.push(`- ${subticket.ref}  ${subticket.title} (${subticket.status}, ${subticket.priority})`);
+  }
+  if (bundle.links) {
+    lines.push("", "## Links", "");
+    if (!bundle.links.length) lines.push("(none)");
+    for (const link of bundle.links) lines.push(`- ${link.direction} ${link.linkType}: ${link.ref}  ${link.title} (${link.status})`);
+  }
+  if (bundle.comments) {
+    lines.push("", "## Comments");
+    if (!bundle.comments.length) lines.push("", "(none)");
+    for (const comment of bundle.comments) {
+      const edited = comment.edited ? ", edited" : "";
+      lines.push("", `### ${comment.by}, ${comment.at.slice(0, 10)}${edited} (id ${comment.id})`, "", comment.body);
+    }
+  }
+  return lines.join("\n");
 }
 
 /** Registers the ticket tools. */
@@ -100,6 +128,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
           q: args.q,
           projectKey: args.project,
           statusSlugs: args.status,
+          statusCategories: args.statusCategory,
           priorities: args.priority,
           labelNames: args.label,
           assigneeNames: args.assignee,
@@ -115,17 +144,17 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
   server.registerTool(
     "get_ticket",
     {
-      description: "Fetch one ticket by its ref (e.g. 'DASH-12'). Description is excerpted to 200 chars. Comments and links are not included; use list_comments / list_links for those.",
+      description: "Fetch one ticket by its ref (e.g. 'DASH-12') with its full description. Pass include to get its comments, links and subtickets in the same call.",
       inputSchema: getInput,
       annotations: READ_ONLY,
     },
-    ({ ref, full }) =>
+    ({ ref, include }) =>
       runTool(
         caller,
         "get_ticket",
         READ_ONLY,
-        () => McpService.getTicket(caller.role, ref, { full }),
-        ({ ticket }) => markdownResult(renderTicketDetail(ticket))
+        () => McpService.getTicket(caller.role, ref, include),
+        bundle => markdownResult(renderTicketDetail(bundle))
       )
   );
 
@@ -151,13 +180,27 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
   );
 
   server.registerTool(
-    "delete_ticket",
+    "trash_ticket",
     {
-      description: "Soft-delete a ticket. The row stays in the trash and can be brought back with restore_ticket.",
-      inputSchema: { ref: ticketRef.describe("Ticket ref to soft-delete. Can be restored with restore_ticket.") },
+      description: "Move a ticket to the trash. It can be brought back with restore_ticket.",
+      inputSchema: { ref: ticketRef.describe("Ticket ref to move to the trash.") },
       annotations: DELETES,
     },
-    ({ ref }) => runTool(caller, "delete_ticket", DELETES, () => McpService.softDeleteTicket(caller.role, caller.userID, ref))
+    ({ ref }) => runTool(caller, "trash_ticket", DELETES, () => McpService.softDeleteTicket(caller.role, caller.userID, ref))
+  );
+
+  server.registerTool(
+    "list_trash",
+    {
+      description: "List the tickets in a project's trash, most recently trashed first. Pass a ref to restore_ticket to bring one back.",
+      inputSchema: {
+        project: projectKey.describe("Project key, e.g. 'DASH'."),
+        page: z.number().int().min(1).optional().describe("Page number (1-based). Defaults to 1."),
+        perPage: z.number().int().min(1).max(SEARCH_PER_PAGE_MAX).optional().describe("Page size. Default 25, max 50."),
+      },
+      annotations: READ_ONLY,
+    },
+    ({ project, page, perPage }) => runTool(caller, "list_trash", READ_ONLY, () => McpService.listTrash(caller.role, project, page, perPage))
   );
 
   server.registerTool(

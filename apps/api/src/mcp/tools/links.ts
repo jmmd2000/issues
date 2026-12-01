@@ -37,7 +37,7 @@ export function registerLinkTools(server: McpServer, caller: McpCaller) {
   server.registerTool(
     "remove_link",
     {
-      description: "Remove a link between two tickets. Only the canonical (source -> target) direction is matched; to remove an incoming link, call this from the other side.",
+      description: "Remove a link between two tickets. It works from either ticket's side: pass the link as list_links shows it for the ticket in ref.",
       inputSchema: linkInput,
       annotations: DELETES,
     },

@@ -214,6 +214,8 @@ export type {
   CompactProjectDetail,
   CompactTicket,
   CompactTicketDetail,
+  CompactSubticket,
+  CompactTrashedTicket,
   CompactSearchPage,
   CompactComment,
   CompactActivity,
