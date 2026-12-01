@@ -5,7 +5,6 @@ import { defineConfig } from "vitest/config";
 import { INTEGRATION_WORKER_COUNT } from "./apps/api/src/__tests__/setup/workers.ts";
 
 const apiRoot = path.resolve(import.meta.dirname, "apps/api");
-const mcpRoot = path.resolve(import.meta.dirname, "apps/mcp");
 
 /** Reads the API's `.env` for its test projects only, so no other project sees those values. */
 function readApiEnv(): Record<string, string> {
@@ -33,10 +32,6 @@ export default defineConfig({
     projects: [
       "apps/web/vitest.client.config.ts",
       "apps/web/vitest.server.config.ts",
-      {
-        root: mcpRoot,
-        test: { name: "mcp-unit", expect: { requireAssertions: true } },
-      },
       {
         root: apiRoot,
         test: {
