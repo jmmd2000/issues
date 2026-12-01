@@ -4,7 +4,7 @@ import { db } from "../db";
 import { attachments, tickets } from "../db/schema";
 import { getEnv } from "../lib/env";
 import { processFile, processImage, type ProcessedFile, type ProcessedImage } from "../lib/images";
-import { writeAttachment } from "../lib/storage";
+import { readAttachment, writeAttachment } from "../lib/storage";
 import type { Attachment, AttachmentRow } from "../lib/types";
 import { ActivityService } from "./activityService";
 
@@ -43,6 +43,9 @@ function shape(row: RowWithUploader): Attachment {
   };
 }
 
+/** The largest attachment `readTextForTicket` reads. */
+export const TEXT_READ_MAX_BYTES = 1024 * 1024;
+
 export class AttachmentService {
   /**
    * Lists every attachment for a ticket in upload order, with the uploader
@@ -55,6 +58,36 @@ export class AttachmentService {
       with: { uploader: { columns: { id: true, name: true, avatarURL: true } } },
     });
     return rows.map(shape);
+  }
+
+  /**
+   * Reads an attachment on a ticket as text, such as a log, JSON, CSV or Markdown file.
+   * A file counts as text when it is valid UTF-8 with no NUL bytes, whatever its MIME type says.
+   * @param attachmentID The attachment's ID
+   * @param ticketID The ticket it must belong to
+   * @returns The file name, MIME type and text
+   * @throws HTTPException 404 when the ticket has no such attachment
+   * @throws HTTPException 400 when the file is an image, is over 1 MB or is not text
+   */
+  static async readTextForTicket(attachmentID: string, ticketID: string): Promise<{ filename: string; mimeType: string; text: string }> {
+    const [row] = await db
+      .select({ filename: attachments.filename, storageKey: attachments.storageKey, mimeType: attachments.mimeType, sizeBytes: attachments.sizeBytes, isImage: attachments.isImage })
+      .from(attachments)
+      .where(and(eq(attachments.id, attachmentID), eq(attachments.ticketID, ticketID)))
+      .limit(1);
+    if (!row) throw new HTTPException(404, { message: "Attachment not found." });
+    if (row.isImage) throw new HTTPException(400, { message: `${row.filename} is an image, not a text file.` });
+    if (row.sizeBytes > TEXT_READ_MAX_BYTES) throw new HTTPException(400, { message: `${row.filename} is over 1 MB, so it can't be read here.` });
+
+    const bytes = await readAttachment(row.storageKey);
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw new HTTPException(400, { message: `${row.filename} is not a text file.` });
+    }
+    if (text.includes("\0")) throw new HTTPException(400, { message: `${row.filename} is not a text file.` });
+    return { filename: row.filename, mimeType: row.mimeType, text };
   }
 
   /**

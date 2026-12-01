@@ -58,6 +58,10 @@ export function readAttachmentStream(storageKey: string): fs.ReadStream {
   return fs.createReadStream(fullPath(storageKey));
 }
 
+export async function readAttachment(storageKey: string): Promise<Buffer> {
+  return await fs.promises.readFile(fullPath(storageKey));
+}
+
 export async function deleteAttachment(storageKey: string): Promise<void> {
   try {
     await fs.promises.unlink(fullPath(storageKey));
