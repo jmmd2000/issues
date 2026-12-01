@@ -4,6 +4,7 @@ import { db } from "../db";
 import { statuses, ticketActivity, tickets } from "../db/schema";
 import type { ActivityInsert, StatusCategory, Transaction } from "../lib/types";
 import { slugify } from "../lib/slugify";
+import { TicketLifecycle } from "./tickets/lifecycle";
 
 const DEFAULT_STATUSES = [
   { name: "Backlog", slug: "backlog", category: "backlog" as const, position: 10 },
@@ -99,6 +100,7 @@ export class StatusService {
 
   /**
    * Reorders statuses in bulk. Updates position and optionally category.
+   * A category change also sets or clears `completedAt` on the status's tickets.
    * @param projectID The ID of the project
    * @param order Array of { id, position, category? } updates
    * @returns The full updated status list
@@ -108,10 +110,12 @@ export class StatusService {
       for (const item of order) {
         const updates: { position: number; category?: StatusCategory } = { position: item.position };
         if (item.category) updates.category = item.category;
-        await tx
+        const [updated] = await tx
           .update(statuses)
           .set(updates)
-          .where(and(eq(statuses.id, item.id), eq(statuses.projectID, projectID)));
+          .where(and(eq(statuses.id, item.id), eq(statuses.projectID, projectID)))
+          .returning({ id: statuses.id });
+        if (updated && item.category) await TicketLifecycle.syncCompletedAtForStatus(tx, updated.id, item.category);
       }
     });
 
@@ -122,7 +126,8 @@ export class StatusService {
    * Deletes a status, scoped to a project. Reassigns all tickets using this
    * status to a different status, writing one `updated`/`statusID` activity
    * row per affected ticket so the change is visible on each ticket's
-   * timeline. Soft-deleted tickets are not migrated or logged.
+   * timeline. Soft-deleted tickets are not logged. The moved tickets get or
+   * lose `completedAt` to match the new status's category.
    * @param statusID The ID of the status to delete
    * @param projectID The ID of the project
    * @param reassignToID The ID of the status to reassign tickets to
@@ -151,6 +156,7 @@ export class StatusService {
         .update(tickets)
         .set({ statusID: reassignToID })
         .where(and(eq(tickets.projectID, projectID), eq(tickets.statusID, statusID)));
+      await TicketLifecycle.syncCompletedAtForStatus(tx, reassignToID, reassignStatus.category);
 
       if (affected.length) {
         const rows: ActivityInsert[] = affected.map(({ id }) => ({

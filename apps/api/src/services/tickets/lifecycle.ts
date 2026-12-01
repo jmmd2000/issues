@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { statuses, tickets } from "../../db/schema";
 import type { StatusCategory, Transaction } from "../../lib/types";
 
@@ -19,5 +19,27 @@ export class TicketLifecycle {
       return { completedAt: sql`coalesce(${tickets.completedAt}, now())` };
     }
     return { completedAt: null };
+  }
+
+  /**
+   * Sets or clears `completedAt` on every ticket in a status, to match the
+   * status's category. Call it after a status changes category, or after
+   * tickets move to a status in bulk. Closed tickets keep an existing date.
+   * @param tx The active transaction
+   * @param statusID The status whose tickets to update
+   * @param category The status's category
+   */
+  static async syncCompletedAtForStatus(tx: Transaction, statusID: string, category: StatusCategory) {
+    if (CLOSED_CATEGORIES.includes(category)) {
+      await tx
+        .update(tickets)
+        .set({ completedAt: sql`now()` })
+        .where(and(eq(tickets.statusID, statusID), isNull(tickets.completedAt)));
+      return;
+    }
+    await tx
+      .update(tickets)
+      .set({ completedAt: null })
+      .where(and(eq(tickets.statusID, statusID), isNotNull(tickets.completedAt)));
   }
 }
