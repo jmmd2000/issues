@@ -12,10 +12,11 @@ import app from "../index";
 import { db } from "../db";
 import { attachments, projectMembers, statuses, ticketActivity } from "../db/schema";
 import { and, eq } from "drizzle-orm";
-import { createAuthenticatedUser, createExtraUser, createProject, resetDatabase } from "./helpers";
+import { callTool, createAuthenticatedUser, createExtraUser, createKeyForUser, createProject, resetDatabase } from "./helpers";
 import { listStoredKeys, resetUploadsDir } from "../lib/storage";
 
 let cookies: string;
+let userID: string;
 let projectID: string;
 let statusID: string;
 
@@ -97,7 +98,9 @@ describe("Attachments", () => {
     delete process.env.MAX_IMAGE_BYTES;
     delete process.env.MAX_IMAGE_OUTPUT_BYTES;
     await resetDatabase();
-    ({ cookies } = await createAuthenticatedUser());
+    const auth = await createAuthenticatedUser();
+    cookies = auth.cookies;
+    userID = auth.user.id;
     const project = await createProject(cookies);
     projectID = project.id;
     statusID = await seedStatusID();
@@ -271,6 +274,55 @@ describe("Attachments", () => {
         headers: { Cookie: outsiderCookies },
       });
       expect(res.status).toBe(403);
+    });
+  });
+
+  describe("read_attachment tool", () => {
+    async function uploadAndReadWithKey(file: File) {
+      const ticket = await createTicket();
+      const upload = await postAttachment(ticket.number, file);
+      const { attachment } = await upload.json();
+      const { key } = await createKeyForUser(userID, { access: "read" });
+      return callTool("read_attachment", { ref: `TEST-${ticket.number}`, id: attachment.id }, { Authorization: `Bearer ${key}` });
+    }
+
+    it("returns the contents of a text file", async () => {
+      const result = await uploadAndReadWithKey(bytesToFile(Buffer.from("line one\nline two\n"), "server.log", "text/plain"));
+      expect(result.isError).toBe(false);
+      expect(JSON.parse(result.text)).toMatchObject({ filename: "server.log", text: "line one\nline two\n" });
+    });
+
+    it("refuses an image", async () => {
+      const result = await uploadAndReadWithKey(bytesToFile(await makeImage(), "screen.png", "image/png"));
+      expect(result.isError).toBe(true);
+    });
+
+    it("refuses a file over 1 MB", async () => {
+      const result = await uploadAndReadWithKey(bytesToFile(Buffer.alloc(1024 * 1024 + 1, "a"), "big.log", "text/plain"));
+      expect(result.isError).toBe(true);
+      expect(result.text).toMatch(/1 MB/);
+    });
+
+    it("refuses a file that isn't text, whatever its extension", async () => {
+      const result = await uploadAndReadWithKey(bytesToFile(Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xff, 0xfe]), "data.txt", "text/plain"));
+      expect(result.isError).toBe(true);
+      expect(result.text).toMatch(/not a text file/);
+    });
+
+    it("refuses an attachment on a ticket the key can't see, the same way as a missing one", async () => {
+      const ticket = await createTicket();
+      const upload = await postAttachment(ticket.number, bytesToFile(Buffer.from("secret"), "notes.txt", "text/plain"));
+      const { attachment } = await upload.json();
+      const outsider = await createExtraUser("Outsider", "outsider@test.com");
+      const { key } = await createKeyForUser(outsider.user.id, { access: "read" });
+      const headers = { Authorization: `Bearer ${key}` };
+
+      const hidden = await callTool("read_attachment", { ref: `TEST-${ticket.number}`, id: attachment.id }, headers);
+      const missing = await callTool("read_attachment", { ref: "TEST-999", id: attachment.id }, headers);
+      expect(hidden.isError).toBe(true);
+      expect(hidden.text).toMatch(/not found/i);
+      expect(hidden.text).not.toContain("secret");
+      expect(missing.text).toMatch(/not found/i);
     });
   });
 
