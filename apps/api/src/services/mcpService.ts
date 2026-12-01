@@ -622,6 +622,18 @@ export class McpService {
   }
 
   /**
+   * Reads a text attachment on a ticket. A ticket the caller can't see is refused the same way as a missing one.
+   * @param role The caller's role
+   * @param ref The ticket ref
+   * @param attachmentID The attachment's ID, from `listAttachments`
+   * @returns The file name, MIME type and text
+   */
+  static async readAttachment(role: Role, ref: string, attachmentID: string): Promise<{ filename: string; mimeType: string; text: string }> {
+    const context = await McpService.resolveTicketRef(role, ref);
+    return await AttachmentService.readTextForTicket(attachmentID, context.ticketID);
+  }
+
+  /**
    * Lists every attachment on a ticket in compact form. Skips the storage key
    * (internal) and the FK ids; surfaces a public-style URL so an assistant can hand
    * the link to the user without round-tripping.
