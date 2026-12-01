@@ -18,7 +18,7 @@ I built it to learn, and to own my data, my schema and the design. It is not try
 
 ## Stack
 
-- pnpm workspaces: `apps/api`, `apps/web`, `apps/mcp` and `packages/shared`
+- pnpm workspaces: `apps/api`, `apps/web` and `packages/shared`
 - Hono, Zod and TypeScript for the API, with Hono RPC for typed calls from the web app
 - SvelteKit (Svelte 5) with plain scoped CSS
 - PostgreSQL 16 with Drizzle ORM
@@ -86,34 +86,29 @@ The integration tests run in parallel. Each worker gets its own copy of `issues_
 
 ## MCP server
 
-The MCP server lets a client such as Claude Code work with your tickets. It talks to the API with a bearer token.
+The API serves MCP at `/mcp`, so an AI assistant can work with your tickets. There is nothing to build or install.
 
 1. Create a service user and a token on the settings page. Tokens can only be created from a signed-in session, so a leaked token can't make more.
-2. Build the server:
-
-   ```bash
-   pnpm --filter @issues/mcp build
-   ```
-
-3. Add it to your client's MCP config:
+2. Add the server to your assistant's MCP config. It uses the streamable HTTP transport, with the token as a bearer header:
 
    ```json
    {
      "mcpServers": {
        "issues": {
-         "command": "node",
-         "args": ["/path/to/issues/apps/mcp/dist/index.js"],
-         "env": {
-           "ISSUES_API_URL": "http://localhost:4000",
-           "ISSUES_API_TOKEN": "<your token>"
-         }
+         "type": "http",
+         "url": "https://issues.example.com/mcp",
+         "headers": { "Authorization": "Bearer <your token>" }
        }
      }
    }
    ```
 
+   For a local API, the URL is `http://localhost:4000/mcp`.
+
+Each tool says whether it only reads or can delete, so an assistant can run reads without asking and check with you before a delete.
+
 ## Deployment
 
-`deploy.yaml` and the `Jenkinsfile` build the `issues-api` and `issues-web` images and deploy them with `docker-compose.yml`. Traefik sits in front, sends `/api` and `/uploads` to the API, and sends everything else to the web app.
+`deploy.yaml` and the `Jenkinsfile` build the `issues-api` and `issues-web` images and deploy them with `docker-compose.yml`. Traefik sits in front, sends `/api`, `/uploads` and `/mcp` to the API, and sends everything else to the web app.
 
 The API runs as a bundled JavaScript file and applies migrations when it starts.
