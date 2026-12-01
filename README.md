@@ -14,7 +14,7 @@ I built it to learn, and to own my data, my schema and the design. It is not try
 - **Activity:** every change to a ticket is logged, field by field, and shows up in feeds for the ticket, the project and the home page.
 - **Visibility:** projects and tickets can be public or private.
 - **Trash:** deleted tickets can be restored, or deleted for good.
-- **MCP server:** 21 tools that let an assistant search, create and update tickets.
+- **MCP server:** 22 tools that let an assistant search, create and update tickets.
 
 ## Stack
 
