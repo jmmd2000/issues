@@ -1,9 +1,11 @@
 import { Hono } from "hono";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { LINK_TYPES, PRIORITIES, TICKET_REF_REGEX } from "@issues/shared";
 import { SEARCH_SORT_COLUMNS, SEARCH_SORT_DIRECTIONS } from "../lib/constants";
 import { validationHook } from "../lib/validation";
+import { createMcpServer } from "../mcp/server";
 import { requireAuth } from "../middleware/auth";
 import { ACTIVITY_LIMIT_MAX, McpService, SEARCH_PER_PAGE_MAX } from "../services/mcpService";
 
@@ -115,6 +117,13 @@ const linkQuerySchema = z.object({
 });
 
 export const mcp = new Hono()
+  .all("/mcp", requireAuth, async c => {
+    // Stateless: each request gets its own server and transport, and JSON replies instead of a stream.
+    const server = createMcpServer({ userID: c.get("userID"), role: c.get("role") });
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    await server.connect(transport);
+    return transport.handleRequest(c.req.raw);
+  })
   .get("/api/mcp/projects", requireAuth, async c => {
     const result = await McpService.listProjects(c.get("role"));
     return c.json(result);
