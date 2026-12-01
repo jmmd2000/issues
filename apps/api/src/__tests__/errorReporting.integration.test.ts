@@ -1,12 +1,16 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Sentry from "@sentry/node";
 import { serve } from "@hono/node-server";
+import { eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import app from "../index";
+import { db } from "../db";
+import { users } from "../db/schema";
 import { buildErrorReportingOptions } from "../lib/errorReporting";
 import { AuthService } from "../services/authService";
 
 interface SentEvent {
+  exception?: { values?: Array<{ type?: string; value?: string; stacktrace?: { frames?: unknown[] } }> };
   environment?: string;
   release?: string;
   tags?: Record<string, string>;
@@ -16,13 +20,19 @@ const password = "correct-horse-battery-staple";
 const sessionCookie = "session_id=secret-session-cookie-value";
 const authorisation = "Bearer secret-authorisation-value";
 const searchTerm = "secret-search-term";
+const queryValue = "secret-query-value@example.com";
 const HTTP_THROW_PATH = "/api/__test__/reporting-throw-http";
+const QUERY_THROW_PATH = "/api/__test__/reporting-throw-query";
 
 let sentEvents: SentEvent[] = [];
 
 beforeAll(() => {
   app.get(HTTP_THROW_PATH, () => {
     throw new HTTPException(418, { message: "teapot" });
+  });
+  app.get(QUERY_THROW_PATH, async () => {
+    await db.select().from(users).where(eq(users.id, queryValue));
+    return new Response(null, { status: 204 });
   });
   Sentry.init({
     ...buildErrorReportingOptions("https://key@glitchtip.invalid/1", "production", "abc1234"),
@@ -80,6 +90,18 @@ describe("error reporting", () => {
     for (const secret of [password, sessionCookie, authorisation, searchTerm]) {
       expect(sent).not.toContain(secret);
     }
+  });
+
+  it("reports a failed query without its values", async () => {
+    const res = await app.request(QUERY_THROW_PATH);
+    await Sentry.flush(2000);
+
+    expect(res.status).toBe(500);
+    expect(sentEvents).toHaveLength(1);
+    const exceptions = sentEvents[0].exception?.values ?? [];
+    expect(exceptions.some(exception => exception.value?.startsWith("Failed query:"))).toBe(true);
+    expect(exceptions.every(exception => exception.stacktrace?.frames?.length)).toBe(true);
+    expect(JSON.stringify(sentEvents)).not.toContain(queryValue);
   });
 
   it("does not report an error that the API returns on purpose", async () => {
