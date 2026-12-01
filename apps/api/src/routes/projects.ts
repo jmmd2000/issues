@@ -13,6 +13,7 @@ const patchProjectSchema = projectBaseSchema
     stack: z.array(z.string()),
     metadata: z.record(z.string(), z.unknown()),
     showOnHomePage: z.boolean().optional(),
+    hiddenFromKeys: z.boolean().optional(),
   })
   .strict();
 

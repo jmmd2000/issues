@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "hidden_from_keys" boolean DEFAULT false NOT NULL;

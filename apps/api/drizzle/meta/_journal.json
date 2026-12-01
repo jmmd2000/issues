@@ -141,6 +141,13 @@
       "when": 1796164193757,
       "tag": "0019_activity_key",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796164737639,
+      "tag": "0020_hidden_from_keys",
+      "breakpoints": true
     }
   ]
 }

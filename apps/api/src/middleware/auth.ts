@@ -5,7 +5,7 @@ import { db } from "../db";
 import { sessions } from "../db/schema";
 import { eq, and, gt } from "drizzle-orm";
 import { KeyService } from "../services/keyService";
-import { loadRole, type Role } from "../lib/access";
+import { loadKeyRole, loadRole, type Role } from "../lib/access";
 import type { KeyAccess } from "../lib/types";
 
 type Env = { Variables: { userID: string; role: Role } };
@@ -77,7 +77,7 @@ export const requireKey = createMiddleware<KeyEnv>(async (c, next) => {
   const key = await KeyService.findByRawKey(raw);
   if (!key) throw new HTTPException(401, { message: "The key is not valid or was revoked." });
   c.set("userID", key.userID);
-  c.set("role", await loadRole(key.userID));
+  c.set("role", await loadKeyRole(key.userID));
   c.set("keyID", key.id);
   c.set("keyAccess", key.access);
   await next();
