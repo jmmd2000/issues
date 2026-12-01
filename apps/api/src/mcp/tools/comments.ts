@@ -19,7 +19,7 @@ export function registerCommentTools(server: McpServer, caller: McpCaller) {
       },
       annotations: WRITES,
     },
-    ({ ref, body }) => runTool(caller, "add_comment", WRITES, () => McpService.addComment(caller.role, caller.userID, ref, body))
+    ({ ref, body }) => runTool(caller, "add_comment", WRITES, () => McpService.addComment(caller.role, caller, ref, body))
   );
 
   server.registerTool(
@@ -42,7 +42,7 @@ export function registerCommentTools(server: McpServer, caller: McpCaller) {
       },
       annotations: WRITES,
     },
-    ({ id, body }) => runTool(caller, "update_comment", WRITES, () => McpService.updateComment(caller.role, caller.userID, id, body))
+    ({ id, body }) => runTool(caller, "update_comment", WRITES, () => McpService.updateComment(caller.role, caller, id, body))
   );
 
   server.registerTool(
@@ -54,7 +54,7 @@ export function registerCommentTools(server: McpServer, caller: McpCaller) {
     },
     ({ id }) =>
       runTool(caller, "delete_comment", DELETES, async () => {
-        await McpService.deleteComment(caller.role, caller.userID, id);
+        await McpService.deleteComment(caller.role, caller, id);
         return { deleted: true };
       })
   );

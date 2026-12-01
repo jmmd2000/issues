@@ -6,6 +6,8 @@
   import UserAvatar from "$lib/components/UserAvatar.svelte";
   import ProjectActivityCard from "$lib/components/projectDetail/ProjectActivityCard.svelte";
   import SectionToggle from "$lib/components/projectDetail/SectionToggle.svelte";
+  import SegmentedControl, { type SegmentedOption } from "$lib/components/ui/SegmentedControl.svelte";
+  import { client } from "$lib/api/client";
   import { formatAbsolute, timeAgo } from "$lib/time";
 
   const SECTION_SLIDE = { duration: 200, easing: quartOut };
@@ -27,6 +29,36 @@
 
   function toggleSection(key: keyof typeof open) {
     open[key] = !open[key];
+  }
+
+  type ActivitySource = "all" | "keys";
+  const sourceOptions: SegmentedOption<ActivitySource>[] = [
+    { value: "all", label: "All" },
+    { value: "keys", label: "By keys" },
+  ];
+  let source = $state<ActivitySource>("all");
+  let keyActivity = $state<ProjectActivity[] | null>(null);
+  let keyActivityFailed = $state(false);
+  const shownActivity = $derived(source === "keys" ? (keyActivity ?? []) : activity);
+
+  async function loadKeyActivity() {
+    if (keyActivity) return;
+    keyActivityFailed = false;
+    try {
+      const res = await client.api.projects[":key"].activity.$get({ param: { key: project.key }, query: { limit: "20", source: "keys" } });
+      if (!res.ok) {
+        keyActivityFailed = true;
+        return;
+      }
+      const body: { activity: ProjectActivity[] } = await res.json();
+      keyActivity = body.activity;
+    } catch {
+      keyActivityFailed = true;
+    }
+  }
+
+  function changeSource(next: ActivitySource) {
+    if (next === "keys") void loadKeyActivity();
   }
 </script>
 
@@ -145,11 +177,16 @@
         <SectionToggle title="Recent activity" open={open.recent} onToggle={() => toggleSection("recent")} />
         {#if open.recent}
           <div class="section-body" transition:slide={SECTION_SLIDE}>
-            {#if activity.length === 0}
-              <p class="muted-empty">No activity yet.</p>
+            <SegmentedControl bind:value={source} options={sourceOptions} label="Show activity" size="sm" onchange={changeSource} />
+            {#if source === "keys" && keyActivityFailed}
+              <p class="muted-empty">Couldn't load writes by keys.</p>
+            {:else if source === "keys" && keyActivity === null}
+              <p class="muted-empty">Loading...</p>
+            {:else if shownActivity.length === 0}
+              <p class="muted-empty">{source === "keys" ? "No writes by keys yet." : "No activity yet."}</p>
             {:else}
               <ul class="activity-feed">
-                {#each activity as row (row.id)}
+                {#each shownActivity as row (row.id)}
                   <ProjectActivityCard {row} projectKey={project.key} statuses={project.statuses} labels={project.labels} members={project.members} />
                 {/each}
               </ul>

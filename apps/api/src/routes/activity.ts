@@ -17,6 +17,7 @@ const activityParamSchema = projectKeyParamSchema.extend({
 
 const projectActivityQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  source: z.enum(["all", "keys"]).default("all"),
 });
 
 const feedQuerySchema = z.object({
@@ -43,9 +44,9 @@ export const activity = new Hono()
     requireProjectRead,
     async c => {
       const project = c.get("project");
-      const { limit } = c.req.valid("query");
+      const { limit, source } = c.req.valid("query");
 
-      const rows = await ActivityService.listForProject(project.id, limit, c.get("role"));
+      const rows = await ActivityService.listForProject(project.id, limit, c.get("role"), { keysOnly: source === "keys" });
       return c.json({ activity: rows });
     }
   )

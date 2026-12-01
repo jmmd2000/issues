@@ -31,7 +31,7 @@ export function registerLinkTools(server: McpServer, caller: McpCaller) {
       inputSchema: linkInput,
       annotations: WRITES,
     },
-    ({ ref, target, linkType }) => runTool(caller, "add_link", WRITES, () => McpService.addLink(caller.role, caller.userID, ref, { target, linkType }))
+    ({ ref, target, linkType }) => runTool(caller, "add_link", WRITES, () => McpService.addLink(caller.role, caller, ref, { target, linkType }))
   );
 
   server.registerTool(
@@ -43,7 +43,7 @@ export function registerLinkTools(server: McpServer, caller: McpCaller) {
     },
     ({ ref, target, linkType }) =>
       runTool(caller, "remove_link", DELETES, async () => {
-        await McpService.removeLink(caller.role, caller.userID, ref, { target, linkType });
+        await McpService.removeLink(caller.role, caller, ref, { target, linkType });
         return { removed: true };
       })
   );

@@ -48,12 +48,13 @@ export class CommentService {
    * @param ticketID The ID of the parent ticket.
    * @param authorID The ID of the user adding the comment.
    * @param body The markdown body.
+   * @param keyID The key the write came through, or `null` for the web app.
    * @returns The newly created comment.
    */
-  static async createComment(ticketID: string, authorID: string, body: string): Promise<Comment> {
+  static async createComment(ticketID: string, authorID: string, body: string, keyID: string | null = null): Promise<Comment> {
     return await db.transaction(async tx => {
       const [row] = await tx.insert(comments).values({ ticketID, authorID, body }).returning();
-      await ActivityService.logComment(tx, { userID: authorID, ticketID, kind: "added", comment: { id: row.id, body: row.body } });
+      await ActivityService.logComment(tx, { userID: authorID, ticketID, kind: "added", comment: { id: row.id, body: row.body }, keyID });
 
       const author = await tx.query.users.findFirst({
         where: (user, { eq }) => eq(user.id, authorID),
@@ -73,10 +74,11 @@ export class CommentService {
    * @param ticketID The ID of the parent ticket (scope check).
    * @param authorID The ID of the requesting user; must match the comment author.
    * @param body The new markdown body.
+   * @param keyID The key the write came through, or `null` for the web app.
    * @throws HTTPException 404 when missing/wrong ticket/soft-deleted, 403 when caller is not the author.
    * @returns The updated comment.
    */
-  static async updateComment(commentID: string, ticketID: string, authorID: string, body: string): Promise<Comment> {
+  static async updateComment(commentID: string, ticketID: string, authorID: string, body: string, keyID: string | null = null): Promise<Comment> {
     return await db.transaction(async tx => {
       const existing = await tx.query.comments.findFirst({
         where: and(eq(comments.id, commentID), eq(comments.ticketID, ticketID), isNull(comments.deletedAt)),
@@ -87,7 +89,7 @@ export class CommentService {
 
       const [row] = await tx.update(comments).set({ body, editedAt: new Date() }).where(eq(comments.id, commentID)).returning();
 
-      await ActivityService.logComment(tx, { userID: authorID, ticketID, kind: "edited", comment: { id: row.id, body: row.body }, prevBody: existing.body });
+      await ActivityService.logComment(tx, { userID: authorID, ticketID, kind: "edited", comment: { id: row.id, body: row.body }, prevBody: existing.body, keyID });
 
       return shape({ ...row, author: existing.author });
     });
@@ -100,9 +102,10 @@ export class CommentService {
    * @param commentID The ID of the comment to delete.
    * @param ticketID The ID of the parent ticket (scope check).
    * @param authorID The ID of the requesting user; must match the comment author.
+   * @param keyID The key the write came through, or `null` for the web app.
    * @throws HTTPException 404 when missing/wrong ticket/already deleted, 403 when caller is not the author.
    */
-  static async softDeleteComment(commentID: string, ticketID: string, authorID: string): Promise<void> {
+  static async softDeleteComment(commentID: string, ticketID: string, authorID: string, keyID: string | null = null): Promise<void> {
     await db.transaction(async tx => {
       const existing = await tx.query.comments.findFirst({
         where: and(eq(comments.id, commentID), eq(comments.ticketID, ticketID), isNull(comments.deletedAt)),
@@ -111,7 +114,7 @@ export class CommentService {
       if (existing.authorID !== authorID) throw new HTTPException(403, { message: "Only the author can delete this comment." });
 
       await tx.update(comments).set({ deletedAt: new Date() }).where(eq(comments.id, commentID));
-      await ActivityService.logComment(tx, { userID: authorID, ticketID, kind: "deleted", comment: { id: existing.id, body: existing.body } });
+      await ActivityService.logComment(tx, { userID: authorID, ticketID, kind: "deleted", comment: { id: existing.id, body: existing.body }, keyID });
     });
   }
 }

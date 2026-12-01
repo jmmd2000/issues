@@ -36,7 +36,7 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
       inputSchema: createProjectSchema.shape,
       annotations: WRITES,
     },
-    input => runTool(caller, "create_project", WRITES, () => McpService.createProject(caller.role, caller.userID, input))
+    input => runTool(caller, "create_project", WRITES, () => McpService.createProject(caller.role, caller, input))
   );
 
   server.registerTool(
