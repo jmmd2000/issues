@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-
 import { LabelService } from "./labelService";
 import { StatusService } from "./statusService";
 import { canView, listedPrivateWhere, type Role } from "../lib/access";
+import type { CreateProjectInput } from "../lib/projectInput";
 import { isUniqueViolation, requireCondition } from "../lib/sql";
 import { projectMembers, projects, safeUserColumns, statuses, tickets, ticketCounters } from "../db/schema";
 import { HTTPException } from "hono/http-exception";
@@ -44,6 +45,20 @@ export class ProjectService {
       if (isUniqueViolation(error)) throw new HTTPException(409, { message: `${data.key} is already in use.` });
       throw error;
     }
+  }
+
+  /**
+   * Creates a project unless its key is already in use. The creator becomes its owner.
+   * @param data The new project's fields
+   * @param userID The creator
+   * @param role The creator's role, so a clash names only a project they can see
+   * @returns The created project
+   * @throws HTTPException 409 when the key is already in use
+   */
+  static async createProjectUnlessKeyTaken(data: CreateProjectInput, userID: string, role: Role) {
+    const clash = await ProjectService.findKeyClash(data.key, role);
+    if (clash) throw new HTTPException(409, { message: clash.name ? `${data.key} is already used by ${clash.name}.` : `${data.key} is already in use.` });
+    return await ProjectService.createProject({ ...data, ownerID: userID });
   }
 
   /**

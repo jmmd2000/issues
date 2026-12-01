@@ -5,6 +5,7 @@ import type { LinkType } from "@issues/shared";
 import { db } from "../db";
 import { comments, labels, projects, statuses, ticketLabels, ticketLinks, tickets, users } from "../db/schema";
 import type { Role } from "../lib/access";
+import type { CreateProjectInput } from "../lib/projectInput";
 import type {
   ActivityValue,
   CompactActivity,
@@ -392,6 +393,19 @@ export class McpService {
           .map(McpService.toCompactLabel),
       },
     };
+  }
+
+  /**
+   * Creates a project with the default statuses and labels. The caller becomes its owner.
+   * @param role The caller's role
+   * @param userID The caller
+   * @param input The new project's fields, with the same rules as the new project form
+   * @returns The new project's key and name
+   * @throws HTTPException 409 when the key is already in use
+   */
+  static async createProject(role: Role, userID: string, input: CreateProjectInput): Promise<{ project: CompactProject }> {
+    const project = await ProjectService.createProjectUnlessKeyTaken(input, userID, role);
+    return { project: { key: project.key, name: project.name } };
   }
 
   /**
