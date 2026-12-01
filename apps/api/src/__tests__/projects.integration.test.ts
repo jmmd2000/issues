@@ -580,8 +580,8 @@ describe("GET /api/projects/:key", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.project.key).toBe("PROJ");
-    expect(body.project.statuses).toHaveLength(6);
-    expect(body.project.labels).toHaveLength(5);
+    expect(body.project.statuses).toHaveLength(7);
+    expect(body.project.labels).toHaveLength(6);
     expect(body.project.members).toHaveLength(1);
   });
 

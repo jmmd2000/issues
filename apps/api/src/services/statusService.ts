@@ -9,8 +9,9 @@ import { TicketLifecycle } from "./tickets/lifecycle";
 const DEFAULT_STATUSES = [
   { name: "Backlog", slug: "backlog", category: "backlog" as const, position: 10 },
   { name: "Todo", slug: "todo", category: "backlog" as const, position: 20 },
-  { name: "In Progress", slug: "in-progress", category: "active" as const, position: 10 },
-  { name: "In Review", slug: "in-review", category: "active" as const, position: 20 },
+  { name: "Blocked", slug: "blocked", category: "active" as const, position: 10 },
+  { name: "In Progress", slug: "in-progress", category: "active" as const, position: 20 },
+  { name: "In Review", slug: "in-review", category: "active" as const, position: 30 },
   { name: "Done", slug: "done", category: "done" as const, position: 10 },
   { name: "Cancelled", slug: "cancelled", category: "cancelled" as const, position: 10 },
 ] as const;

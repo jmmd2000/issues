@@ -11,6 +11,7 @@ const DEFAULT_LABELS = [
   { name: "Improvement", colour: "#7c3aed" },
   { name: "Task", colour: "#059669" },
   { name: "Chore", colour: "#6b7280" },
+  { name: "Epic", colour: "#ff00c8" },
 ] as const;
 
 function duplicateNameError(name: string) {

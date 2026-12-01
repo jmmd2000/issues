@@ -105,14 +105,14 @@ describe("GET /api/projects/:key/labels", () => {
     projectID = project.id;
   });
 
-  it("returns the 5 seeded default labels", async () => {
+  it("returns the 6 seeded default labels", async () => {
     const res = await app.request("/api/projects/TEST/labels", { headers: { Cookie: cookies } });
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.labels).toHaveLength(5);
-    const names = body.labels.map((l: { name: string }) => l.name).sort();
-    expect(names).toEqual(["Bug", "Chore", "Feature", "Improvement", "Task"]);
+    expect(body.labels).toHaveLength(6);
+    const names = body.labels.map((label: { name: string }) => label.name).sort();
+    expect(names).toEqual(["Bug", "Chore", "Epic", "Feature", "Improvement", "Task"]);
   });
 
   it("returns 401 for non-authenticated requests", async () => {
