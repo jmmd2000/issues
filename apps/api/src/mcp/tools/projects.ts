@@ -28,36 +28,6 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
   );
 
   server.registerTool(
-    "list_members",
-    {
-      description: "List the members of a project: name + email + role. Use when you only need the assignee pool.",
-      inputSchema: keyInput,
-      annotations: READ_ONLY,
-    },
-    ({ key }) => runTool(caller, "list_members", READ_ONLY, () => McpService.listMembers(caller.role, key))
-  );
-
-  server.registerTool(
-    "list_statuses",
-    {
-      description: "List the statuses of a project in display order. Each entry has a name (display), slug (for API calls), and category.",
-      inputSchema: keyInput,
-      annotations: READ_ONLY,
-    },
-    ({ key }) => runTool(caller, "list_statuses", READ_ONLY, () => McpService.listStatuses(caller.role, key))
-  );
-
-  server.registerTool(
-    "list_labels",
-    {
-      description: "List the labels available on a project, alphabetised. Each entry has a name + hex colour.",
-      inputSchema: keyInput,
-      annotations: READ_ONLY,
-    },
-    ({ key }) => runTool(caller, "list_labels", READ_ONLY, () => McpService.listLabels(caller.role, key))
-  );
-
-  server.registerTool(
     "get_stats",
     {
       description: "Get ticket counts for a project: total / open / closed / last activity + a per-member breakdown keyed by user name.",

@@ -31,18 +31,33 @@ export type CompactSearchPage = {
   hasNextPage: boolean;
 };
 
-/** Single-ticket detail. Description is excerpted unless `full` is requested. */
+/** Single-ticket detail, with the full description. */
 export type CompactTicketDetail = CompactTicket & {
-  /** First 200 chars of the description trimmed, or the full body when `full=true` was requested. */
+  /** The full Markdown description. */
   description: string;
-  /** Whether `description` is the full body (true) or truncated (false). */
-  descriptionTruncated: boolean;
   /** Assignee name, or `null` if unassigned. */
   assignee: string | null;
   /** Reporter name. */
   reporter: string;
   /** Ref of the parent ticket, or `null` when the ticket has no parent. */
   parentTicketRef: string | null;
+};
+
+/** A direct child of a ticket. */
+export type CompactSubticket = {
+  ref: string;
+  title: string;
+  /** Status name (human-readable, not slug). */
+  status: string;
+  priority: Priority;
+};
+
+/** A ticket in the trash. */
+export type CompactTrashedTicket = {
+  ref: string;
+  title: string;
+  /** `YYYY-MM-DD` representation of when the ticket was trashed. */
+  trashed: string;
 };
 
 /** One comment on a ticket, returned by `list_comments`. */
