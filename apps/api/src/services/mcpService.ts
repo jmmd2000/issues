@@ -710,9 +710,15 @@ export class McpService {
     return row.id;
   }
 
+  /** Finds the status a new ticket gets when the caller names none: the project's first backlog status. */
   private static async defaultStatusID(projectID: string): Promise<string> {
-    const [row] = await db.select({ id: statuses.id }).from(statuses).where(eq(statuses.projectID, projectID)).orderBy(asc(statuses.position)).limit(1);
-    if (!row) throw new HTTPException(500, { message: "Project has no statuses." });
+    const [row] = await db
+      .select({ id: statuses.id })
+      .from(statuses)
+      .where(and(eq(statuses.projectID, projectID), eq(statuses.category, "backlog")))
+      .orderBy(asc(statuses.position), asc(statuses.createdAt))
+      .limit(1);
+    if (!row) throw new HTTPException(400, { message: "This project has no backlog status. Pass a statusSlug to choose one." });
     return row.id;
   }
 
