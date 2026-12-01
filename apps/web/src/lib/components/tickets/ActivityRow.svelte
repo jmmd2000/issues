@@ -35,6 +35,9 @@
 
   <div class="activity-text">
     <span class="activity-actor">{row.user.name}</span>
+    {#if row.key}
+      <span class="activity-via">via {row.key.name}</span>
+    {/if}
 
     {#if ticketRef}
       <a class="ticket-pill" href={resolve("/projects/[key]/tickets/[num]", { key: ticketRef.projectKey, num: String(ticketRef.number) })} title={ticketRef.title}>
@@ -150,6 +153,10 @@
   .activity-actor {
     color: var(--colour-text);
     font-weight: 700;
+  }
+
+  .activity-via {
+    color: var(--colour-text-secondary);
   }
 
   .activity-verb {

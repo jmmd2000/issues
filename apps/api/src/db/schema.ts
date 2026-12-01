@@ -220,6 +220,7 @@ export const ticketActivity = pgTable(
     userID: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "set null" }),
+    keyID: uuid("key_id").references((): AnyPgColumn => apiKeys.id, { onDelete: "set null" }),
     action: activityActionEnum("activity_action").notNull(),
     fieldName: text("field_name"),
     oldValue: jsonb("old_value").$type<ActivityValue | null>(),
@@ -230,12 +231,16 @@ export const ticketActivity = pgTable(
     index("idx_activity_ticket_time").on(table.ticketID, table.createdAt),
     index("idx_activity_project_time").on(table.projectID, table.createdAt.desc()),
     index("idx_activity_time").on(table.createdAt),
+    index("idx_activity_key_time")
+      .on(table.keyID, table.createdAt)
+      .where(sql`${table.keyID} IS NOT NULL`),
   ]
 );
 
 export const ticketActivityRelations = relations(ticketActivity, ({ one }) => ({
   ticket: one(tickets, { fields: [ticketActivity.ticketID], references: [tickets.id] }),
   user: one(users, { fields: [ticketActivity.userID], references: [users.id] }),
+  key: one(apiKeys, { fields: [ticketActivity.keyID], references: [apiKeys.id] }),
 }));
 
 export const comments = pgTable(

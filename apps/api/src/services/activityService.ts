@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, exists, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { projects, ticketActivity, tickets } from "../db/schema";
 import { listedPrivateWhere, visibilityWhere, type Role } from "../lib/access";
@@ -88,12 +88,14 @@ export class ActivityService {
    * @param tx Active transaction - must be the same one the insert ran on.
    * @param userID The ID of the user creating the ticket.
    * @param ticket The newly inserted ticket's id and title.
+   * @param keyID The key the write came through, or `null` for the web app.
    */
-  static async logCreate(tx: Transaction, userID: string, ticket: Pick<TicketSnapshot, "id" | "title">) {
+  static async logCreate(tx: Transaction, userID: string, ticket: Pick<TicketSnapshot, "id" | "title">, keyID: string | null = null) {
     await tx.insert(ticketActivity).values({
       ticketID: ticket.id,
       projectID: await ticketProjectID(tx, ticket.id),
       userID,
+      keyID,
       action: "created",
       fieldName: null,
       oldValue: null,
@@ -108,12 +110,14 @@ export class ActivityService {
    * @param tx Active transaction - must be the same one the soft-delete ran on.
    * @param userID The ID of the user deleting the ticket.
    * @param ticket The ticket's id and title captured before the delete.
+   * @param keyID The key the write came through, or `null` for the web app.
    */
-  static async logDelete(tx: Transaction, userID: string, ticket: Pick<TicketSnapshot, "id" | "title">) {
+  static async logDelete(tx: Transaction, userID: string, ticket: Pick<TicketSnapshot, "id" | "title">, keyID: string | null = null) {
     await tx.insert(ticketActivity).values({
       ticketID: ticket.id,
       projectID: await ticketProjectID(tx, ticket.id),
       userID,
+      keyID,
       action: "deleted",
       fieldName: null,
       oldValue: null,
@@ -126,12 +130,14 @@ export class ActivityService {
    * @param tx Active transaction - must be the same one the restore ran on.
    * @param userID The ID of the user restoring the ticket.
    * @param ticket The ticket's id and title at the time of restore.
+   * @param keyID The key the write came through, or `null` for the web app.
    */
-  static async logRestore(tx: Transaction, userID: string, ticket: Pick<TicketSnapshot, "id" | "title">) {
+  static async logRestore(tx: Transaction, userID: string, ticket: Pick<TicketSnapshot, "id" | "title">, keyID: string | null = null) {
     await tx.insert(ticketActivity).values({
       ticketID: ticket.id,
       projectID: await ticketProjectID(tx, ticket.id),
       userID,
+      keyID,
       action: "restored",
       fieldName: null,
       oldValue: null,
@@ -145,10 +151,11 @@ export class ActivityService {
    * @param userID The ID of the user performing the update.
    * @param before The ticket snapshot before the mutation.
    * @param after The ticket snapshot after the mutation.
+   * @param keyID The key the write came through, or `null` for the web app.
    */
-  static async logUpdate(tx: Transaction, userID: string, before: TicketSnapshot, after: TicketSnapshot) {
+  static async logUpdate(tx: Transaction, userID: string, before: TicketSnapshot, after: TicketSnapshot, keyID: string | null = null) {
     const rows: ActivityInsert[] = [];
-    const base = { ticketID: after.id, projectID: await ticketProjectID(tx, after.id), userID } as const;
+    const base = { ticketID: after.id, projectID: await ticketProjectID(tx, after.id), userID, keyID } as const;
 
     for (const field of VALUE_FIELDS) {
       if (before[field] === after[field]) continue;
@@ -204,6 +211,7 @@ export class ActivityService {
    * @param event.kind Lifecycle event - "added", "edited", or "deleted".
    * @param event.comment The comment's id and body (post-mutation for added/edited, pre-mutation for deleted).
    * @param event.prevBody Previous body. Required for "edited" events; ignored otherwise.
+   * @param event.keyID The key the write came through. Leave it out for the web app.
    */
   static async logComment(
     tx: Transaction,
@@ -213,10 +221,11 @@ export class ActivityService {
       kind: "added" | "edited" | "deleted";
       comment: { id: string; body: string };
       prevBody?: string;
+      keyID?: string | null;
     }
   ) {
     const { userID, ticketID, kind, comment, prevBody } = event;
-    const base = { ticketID, projectID: await ticketProjectID(tx, ticketID), userID } as const;
+    const base = { ticketID, projectID: await ticketProjectID(tx, ticketID), userID, keyID: event.keyID ?? null } as const;
 
     if (kind === "added") {
       await tx.insert(ticketActivity).values({
@@ -260,6 +269,7 @@ export class ActivityService {
    * @param event.linkType Canonical link type
    * @param event.source The source-side ticket snapshot (the side that owns the canonical row)
    * @param event.target The target-side ticket snapshot
+   * @param event.keyID The key the write came through. Leave it out for the web app.
    */
   static async logLink(
     tx: Transaction,
@@ -269,9 +279,11 @@ export class ActivityService {
       linkType: LinkType;
       source: { ticketID: string; number: number; title: string; projectKey: string };
       target: { ticketID: string; number: number; title: string; projectKey: string };
+      keyID?: string | null;
     }
   ) {
     const { userID, kind, linkType, source, target } = event;
+    const keyID = event.keyID ?? null;
     const action = kind === "added" ? "link_added" : "link_removed";
     const sourceValue = { ticketID: target.ticketID, number: target.number, title: target.title, projectKey: target.projectKey, direction: "outgoing" as const };
     const targetValue = { ticketID: source.ticketID, number: source.number, title: source.title, projectKey: source.projectKey, direction: "incoming" as const };
@@ -281,6 +293,7 @@ export class ActivityService {
         ticketID: source.ticketID,
         projectID: await ticketProjectID(tx, source.ticketID),
         userID,
+        keyID,
         action,
         fieldName: linkType,
         oldValue: kind === "added" ? null : sourceValue,
@@ -290,6 +303,7 @@ export class ActivityService {
         ticketID: target.ticketID,
         projectID: await ticketProjectID(tx, target.ticketID),
         userID,
+        keyID,
         action,
         fieldName: linkType,
         oldValue: kind === "added" ? null : targetValue,
@@ -343,6 +357,7 @@ export class ActivityService {
       orderBy: [desc(ticketActivity.createdAt)],
       with: {
         user: { columns: { id: true, name: true, avatarURL: true } },
+        key: { columns: { name: true } },
       },
     });
   }
@@ -353,14 +368,17 @@ export class ActivityService {
    * the project-level feed can link straight to the source ticket.
    * @param projectID The ID of the project
    * @param limit Maximum number of rows to return (default 50)
-   * @returns Activity rows newest-first with user and ticket joins
+   * @param role The viewer's role, or `undefined` for an anonymous viewer
+   * @param options.keysOnly Return only writes made through a key
+   * @returns Activity rows newest-first with user, key and ticket joins
    */
-  static async listForProject(projectID: string, limit = 50, role: Role | undefined) {
+  static async listForProject(projectID: string, limit = 50, role: Role | undefined, options: { keysOnly?: boolean } = {}) {
     const isMember = !!role?.memberships.has(projectID);
     return db.query.ticketActivity.findMany({
       where: activity =>
         and(
           eq(activity.projectID, projectID),
+          options.keysOnly ? isNotNull(activity.keyID) : undefined,
           exists(
             db
               .select({ id: tickets.id })
@@ -373,6 +391,7 @@ export class ActivityService {
       limit,
       with: {
         user: { columns: { id: true, name: true, avatarURL: true } },
+        key: { columns: { name: true } },
         ticket: { columns: { id: true, number: true, title: true } },
       },
     });
@@ -411,6 +430,7 @@ export class ActivityService {
       limit,
       with: {
         user: { columns: { id: true, name: true, avatarURL: true } },
+        key: { columns: { name: true } },
         ticket: {
           columns: { id: true, number: true, title: true },
           with: { project: { columns: { id: true, key: true, visibility: true } } },

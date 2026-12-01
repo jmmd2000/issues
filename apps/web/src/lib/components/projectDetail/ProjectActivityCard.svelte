@@ -186,7 +186,9 @@
 <li class="card">
   <UserAvatar name={row.user.name} avatarURL={row.user.avatarURL} size="sm" />
   <div class="head">
-    <span class="actor">{row.user.name}</span>
+    <span class="actor"
+      >{row.user.name}{#if row.key}<span class="via"> via {row.key.name}</span>{/if}</span
+    >
     <time class="when" datetime={row.createdAt} title={formatAbsolute(row.createdAt)}>{timeAgo(row.createdAt)}</time>
   </div>
   <div class="content">
@@ -253,6 +255,11 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    .via {
+      color: var(--colour-text-secondary);
+      font-weight: 400;
     }
 
     .when {

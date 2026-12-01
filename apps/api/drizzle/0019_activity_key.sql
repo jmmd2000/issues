@@ -1,0 +1,3 @@
+ALTER TABLE "ticket_activity" ADD COLUMN "key_id" uuid;--> statement-breakpoint
+ALTER TABLE "ticket_activity" ADD CONSTRAINT "ticket_activity_key_id_api_keys_id_fk" FOREIGN KEY ("key_id") REFERENCES "public"."api_keys"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "idx_activity_key_time" ON "ticket_activity" USING btree ("key_id","created_at") WHERE "ticket_activity"."key_id" IS NOT NULL;

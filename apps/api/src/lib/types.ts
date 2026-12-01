@@ -75,6 +75,8 @@ export type Comment = Jsonified<Pick<CommentRow, "id" | "ticketID" | "authorID" 
 export type TicketActivity = Jsonified<Pick<ActivityRow, "id" | "ticketID" | "userID" | "fieldName" | "oldValue" | "newValue" | "createdAt">> & {
   action: ActivityAction;
   user: TicketUser;
+  /** The key the write came through, or `null` when it came from the web app. */
+  key: { name: string } | null;
 };
 
 export type ProjectActivity = TicketActivity & {

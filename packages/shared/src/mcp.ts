@@ -82,6 +82,8 @@ export type CompactActivity = {
   newValue: string | null;
   /** User name. */
   by: string;
+  /** Name of the key the write came through, or `null` when it came from the web app. */
+  via: string | null;
   /** ISO timestamp. */
   at: string;
 };

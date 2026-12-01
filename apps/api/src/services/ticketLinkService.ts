@@ -137,6 +137,7 @@ export class TicketLinkService {
    * @param input.targetRef Project-prefixed ticket reference, e.g. "ISSUE-42"
    * @param input.linkType One of the canonical link types
    * @param input.direction Whether the user is asserting an outgoing or inverse relationship
+   * @param input.keyID The key the write came through. Leave it out for the web app.
    * @returns The newly created link expressed from the viewing ticket's perspective
    */
   static async createLink(input: {
@@ -147,6 +148,7 @@ export class TicketLinkService {
     targetRef: string;
     linkType: LinkType;
     direction: "outgoing" | "incoming";
+    keyID?: string | null;
   }): Promise<TicketLink> {
     const { viewingTicketID, viewingTicketRef, userID, role, targetRef, linkType, direction } = input;
     const partner = await this.resolveTargetRef(role, targetRef);
@@ -168,7 +170,7 @@ export class TicketLinkService {
         throw err;
       }
 
-      await ActivityService.logLink(tx, { userID, kind: "added", linkType, source, target });
+      await ActivityService.logLink(tx, { userID, kind: "added", linkType, source, target, keyID: input.keyID });
 
       return {
         id: inserted.id,
@@ -195,9 +197,10 @@ export class TicketLinkService {
    * @param linkID The link row ID
    * @param requestingTicketID The ticket the request was made from (must match source or target)
    * @param userID The acting user
+   * @param keyID The key the write came through, or `null` for the web app
    * @throws HTTPException 404 if the link does not exist or is not connected to the requesting ticket
    */
-  static async deleteLink(linkID: string, requestingTicketID: string, userID: string): Promise<void> {
+  static async deleteLink(linkID: string, requestingTicketID: string, userID: string, keyID: string | null = null): Promise<void> {
     await db.transaction(async tx => {
       const [link] = await tx
         .select({
@@ -234,6 +237,7 @@ export class TicketLinkService {
       await ActivityService.logLink(tx, {
         userID,
         kind: "removed",
+        keyID,
         linkType: link.linkType,
         source: { ticketID: link.sourceTicketID, number: sourceSide.number, title: sourceSide.title, projectKey: sourceSide.projectKey },
         target: { ticketID: link.targetTicketID, number: targetSide.number, title: targetSide.title, projectKey: targetSide.projectKey },

@@ -68,6 +68,7 @@ export function makeActivity(overrides: Partial<TicketActivity> = {}): TicketAct
     fieldName: null,
     oldValue: null,
     newValue: { value: "Initial ticket" },
+    key: null,
     createdAt: baseDate,
     user: {
       id: "00000000-0000-0000-0000-0000000000u1",

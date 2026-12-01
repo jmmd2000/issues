@@ -10,9 +10,10 @@ export class TicketTrash {
    * @param ticketID The ID of the ticket to delete
    * @param projectID The ID of the project the ticket belongs to
    * @param userID The ID of the user performing the delete (attributed on the activity row)
+   * @param keyID The key the write came through, or `null` for the web app.
    * @throws HTTPException 404
    */
-  static async softDeleteTicket(ticketID: string, projectID: string, userID: string) {
+  static async softDeleteTicket(ticketID: string, projectID: string, userID: string, keyID: string | null = null) {
     await db.transaction(async tx => {
       const [ticket] = await tx
         .update(tickets)
@@ -21,7 +22,7 @@ export class TicketTrash {
         .returning({ id: tickets.id, title: tickets.title });
       if (!ticket) throw new HTTPException(404, { message: `Ticket with id ${ticketID} not found.` });
 
-      await ActivityService.logDelete(tx, userID, ticket);
+      await ActivityService.logDelete(tx, userID, ticket, keyID);
     });
   }
 
@@ -48,10 +49,11 @@ export class TicketTrash {
    * @param ticketID The ID of the ticket to restore
    * @param projectID The ID of the project the ticket belongs to
    * @param userID The ID of the user performing the restore (attributed on the activity row)
+   * @param keyID The key the write came through, or `null` for the web app.
    * @throws HTTPException 404
    * @returns The restored ticket
    */
-  static async restoreTicket(ticketID: string, projectID: string, userID: string) {
+  static async restoreTicket(ticketID: string, projectID: string, userID: string, keyID: string | null = null) {
     return await db.transaction(async tx => {
       const [ticket] = await tx
         .update(tickets)
@@ -60,7 +62,7 @@ export class TicketTrash {
         .returning();
       if (!ticket) throw new HTTPException(404, { message: `Ticket with id ${ticketID} not found.` });
 
-      await ActivityService.logRestore(tx, userID, ticket);
+      await ActivityService.logRestore(tx, userID, ticket, keyID);
       return ticket;
     });
   }

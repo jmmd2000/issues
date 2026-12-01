@@ -54,6 +54,12 @@ export type McpTicketBundle = {
   subtickets?: CompactSubticket[];
 };
 
+/** Who makes a write through MCP, and the key it came through. */
+export type McpWriter = {
+  userID: string;
+  keyID: string;
+};
+
 export type McpSearchParams = {
   q?: string;
   projectKey?: string;
@@ -237,7 +243,7 @@ export class McpService {
    * @param input Compact create payload
    * @returns Compact ticket summary
    */
-  static async createTicket(role: Role, userID: string, input: McpCreateInput): Promise<{ ticket: CompactTicket }> {
+  static async createTicket(role: Role, writer: McpWriter, input: McpCreateInput): Promise<{ ticket: CompactTicket }> {
     const project = await McpService.resolveProject(role, input.projectKey);
 
     const statusID = input.statusSlug ? await McpService.resolveStatusSlug(project.id, input.statusSlug) : await McpService.defaultStatusID(project.id);
@@ -247,7 +253,7 @@ export class McpService {
 
     const row = await TicketCreation.createTicket({
       projectID: project.id,
-      reporterID: userID,
+      reporterID: writer.userID,
       title: input.title,
       description: input.description,
       statusID,
@@ -255,6 +261,7 @@ export class McpService {
       assigneeID,
       labelIDs,
       ...(parentTicketID && { parentTicketID }),
+      keyID: writer.keyID,
     });
 
     return await McpService.compactSummaryFor(project, row.number);
@@ -268,7 +275,7 @@ export class McpService {
    * @param patch Compact patch payload
    * @returns Compact ticket summary
    */
-  static async patchTicket(role: Role, userID: string, ref: string, patch: McpPatchInput): Promise<{ ticket: CompactTicket }> {
+  static async patchTicket(role: Role, writer: McpWriter, ref: string, patch: McpPatchInput): Promise<{ ticket: CompactTicket }> {
     if (patch.labels !== undefined && (patch.addLabels?.length || patch.removeLabels?.length)) {
       throw new HTTPException(400, { message: "Cannot combine `labels` with `addLabels` or `removeLabels`." });
     }
@@ -280,15 +287,21 @@ export class McpService {
     const assigneeID = patch.assignee === undefined ? undefined : patch.assignee === null ? null : await McpService.resolveAssigneeName(patch.assignee);
     const parentTicketID = await McpService.resolveParentTicketRef(context.project.id, patch.parentTicketRef);
 
-    await TicketService.patchTicket(context.ticketID, context.project.id, userID, {
-      ...(patch.title !== undefined && { title: patch.title }),
-      ...(patch.description !== undefined && { description: patch.description }),
-      ...(statusID !== undefined && { statusID }),
-      ...(patch.priority !== undefined && { priority: patch.priority }),
-      ...(labelIDs !== undefined && { labelIDs }),
-      ...(assigneeID !== undefined && { assigneeID }),
-      ...(parentTicketID !== undefined && { parentTicketID }),
-    });
+    await TicketService.patchTicket(
+      context.ticketID,
+      context.project.id,
+      writer.userID,
+      {
+        ...(patch.title !== undefined && { title: patch.title }),
+        ...(patch.description !== undefined && { description: patch.description }),
+        ...(statusID !== undefined && { statusID }),
+        ...(patch.priority !== undefined && { priority: patch.priority }),
+        ...(labelIDs !== undefined && { labelIDs }),
+        ...(assigneeID !== undefined && { assigneeID }),
+        ...(parentTicketID !== undefined && { parentTicketID }),
+      },
+      writer.keyID
+    );
 
     return await McpService.compactSummaryFor(context.project, context.number);
   }
@@ -300,9 +313,9 @@ export class McpService {
    * @param body Markdown body
    * @returns The new comment id
    */
-  static async addComment(role: Role, userID: string, ref: string, body: string): Promise<{ commentID: string }> {
+  static async addComment(role: Role, writer: McpWriter, ref: string, body: string): Promise<{ commentID: string }> {
     const context = await McpService.resolveTicketRef(role, ref);
-    const comment = await CommentService.createComment(context.ticketID, userID, body);
+    const comment = await CommentService.createComment(context.ticketID, writer.userID, body, writer.keyID);
     return { commentID: comment.id };
   }
 
@@ -351,6 +364,7 @@ export class McpService {
         oldValue: stringifyActivityValue(row.oldValue),
         newValue: stringifyActivityValue(row.newValue),
         by: row.user?.name ?? "system",
+        via: row.key?.name ?? null,
         at: row.createdAt.toISOString(),
       })),
     };
@@ -403,8 +417,8 @@ export class McpService {
    * @returns The new project's key and name
    * @throws HTTPException 409 when the key is already in use
    */
-  static async createProject(role: Role, userID: string, input: CreateProjectInput): Promise<{ project: CompactProject }> {
-    const project = await ProjectService.createProjectUnlessKeyTaken(input, userID, role);
+  static async createProject(role: Role, writer: McpWriter, input: CreateProjectInput): Promise<{ project: CompactProject }> {
+    const project = await ProjectService.createProjectUnlessKeyTaken(input, writer.userID, role);
     return { project: { key: project.key, name: project.name } };
   }
 
@@ -453,6 +467,7 @@ export class McpService {
         oldValue: stringifyActivityValue(row.oldValue),
         newValue: stringifyActivityValue(row.newValue),
         by: row.user?.name ?? "system",
+        via: row.key?.name ?? null,
         at: row.createdAt.toISOString(),
       })),
     };
@@ -462,9 +477,9 @@ export class McpService {
    * Soft-deletes a ticket. The row stays in the database with `deletedAt`
    * set, so `restoreTicket` can bring it back.
    */
-  static async softDeleteTicket(role: Role, userID: string, ref: string): Promise<{ ref: string }> {
+  static async softDeleteTicket(role: Role, writer: McpWriter, ref: string): Promise<{ ref: string }> {
     const context = await McpService.resolveTicketRef(role, ref);
-    await TicketTrash.softDeleteTicket(context.ticketID, context.project.id, userID);
+    await TicketTrash.softDeleteTicket(context.ticketID, context.project.id, writer.userID, writer.keyID);
     return { ref: formatTicketRef(context.project.key, context.number) };
   }
 
@@ -493,9 +508,9 @@ export class McpService {
    * Restores a soft-deleted ticket. Fails 404 if the ref does not exist or
    * is not in the trash.
    */
-  static async restoreTicket(role: Role, userID: string, ref: string): Promise<{ ticket: CompactTicket }> {
+  static async restoreTicket(role: Role, writer: McpWriter, ref: string): Promise<{ ticket: CompactTicket }> {
     const context = await McpService.resolveDeletedTicketRef(role, ref);
-    await TicketTrash.restoreTicket(context.ticketID, context.project.id, userID);
+    await TicketTrash.restoreTicket(context.ticketID, context.project.id, writer.userID, writer.keyID);
     return await McpService.compactSummaryFor(context.project, context.number);
   }
 
@@ -504,7 +519,7 @@ export class McpService {
    * to the source's values unless overridden. `copyAttachments` controls
    * whether attachment rows are duplicated (storage bytes are reused).
    */
-  static async cloneTicket(role: Role, userID: string, ref: string, input: McpCloneInput): Promise<{ ticket: CompactTicket }> {
+  static async cloneTicket(role: Role, writer: McpWriter, ref: string, input: McpCloneInput): Promise<{ ticket: CompactTicket }> {
     const context = await McpService.resolveTicketRef(role, ref);
     const source = await TicketService.getTicketByNumber(context.project.id, context.number);
 
@@ -512,9 +527,9 @@ export class McpService {
     const labelIDs = input.labels ? await McpService.resolveLabelNames(context.project.id, input.labels) : source.labels.map(label => label.id);
     const assigneeID = input.assignee === undefined ? (source.assignee?.id ?? undefined) : input.assignee === null ? undefined : await McpService.resolveAssigneeName(input.assignee);
 
-    const clone = await TicketCreation.cloneTicket(source.id, context.project.id, userID, {
+    const clone = await TicketCreation.cloneTicket(source.id, context.project.id, writer.userID, {
       projectID: context.project.id,
-      reporterID: userID,
+      reporterID: writer.userID,
       title: input.title,
       description: input.description ?? source.description,
       statusID,
@@ -522,6 +537,7 @@ export class McpService {
       assigneeID,
       labelIDs,
       copyAttachments: input.copyAttachments ?? false,
+      keyID: writer.keyID,
     });
 
     return await McpService.compactSummaryFor(context.project, clone.number);
@@ -549,18 +565,19 @@ export class McpService {
    * Adds a link from `ref` to `input.target` of type `input.linkType`. The
    * viewing ticket is always stored as the source (outgoing direction).
    */
-  static async addLink(role: Role, userID: string, ref: string, input: McpLinkInput): Promise<{ link: CompactLink }> {
+  static async addLink(role: Role, writer: McpWriter, ref: string, input: McpLinkInput): Promise<{ link: CompactLink }> {
     const context = await McpService.resolveTicketRef(role, ref);
     const source = await TicketService.getTicketByNumber(context.project.id, context.number);
 
     const link = await TicketLinkService.createLink({
       viewingTicketID: context.ticketID,
       viewingTicketRef: { number: source.number, title: source.title, projectKey: context.project.key },
-      userID,
+      userID: writer.userID,
       role,
       targetRef: input.target,
       linkType: input.linkType,
       direction: "outgoing",
+      keyID: writer.keyID,
     });
 
     return {
@@ -579,7 +596,7 @@ export class McpService {
    * Tries the canonical (outgoing) direction first; on miss, tries the inverse
    * so callers don't need to know which side stores the row.
    */
-  static async removeLink(role: Role, userID: string, ref: string, input: McpLinkInput): Promise<void> {
+  static async removeLink(role: Role, writer: McpWriter, ref: string, input: McpLinkInput): Promise<void> {
     const context = await McpService.resolveTicketRef(role, ref);
     const partner = await TicketLinkService.resolveTargetRef(role, input.target);
 
@@ -598,7 +615,7 @@ export class McpService {
       .limit(1);
     if (!row) throw new HTTPException(404, { message: `Link not found: ${ref} ${input.linkType} ${input.target}` });
 
-    await TicketLinkService.deleteLink(row.id, context.ticketID, userID);
+    await TicketLinkService.deleteLink(row.id, context.ticketID, writer.userID, writer.keyID);
   }
 
   /**
@@ -606,9 +623,9 @@ export class McpService {
    * the comment's parent ticket; `CommentService.updateComment` then enforces
    * that only the author can rewrite their own comment.
    */
-  static async updateComment(role: Role, userID: string, commentID: string, body: string): Promise<{ commentID: string }> {
+  static async updateComment(role: Role, writer: McpWriter, commentID: string, body: string): Promise<{ commentID: string }> {
     const ticketID = await McpService.resolveCommentTicket(role, commentID);
-    const comment = await CommentService.updateComment(commentID, ticketID, userID, body);
+    const comment = await CommentService.updateComment(commentID, ticketID, writer.userID, body, writer.keyID);
     return { commentID: comment.id };
   }
 
@@ -616,9 +633,9 @@ export class McpService {
    * Soft-deletes a comment by id. Membership + authorship checks mirror
    * {@link McpService.updateComment}.
    */
-  static async deleteComment(role: Role, userID: string, commentID: string): Promise<void> {
+  static async deleteComment(role: Role, writer: McpWriter, commentID: string): Promise<void> {
     const ticketID = await McpService.resolveCommentTicket(role, commentID);
-    await CommentService.softDeleteComment(commentID, ticketID, userID);
+    await CommentService.softDeleteComment(commentID, ticketID, writer.userID, writer.keyID);
   }
 
   /**

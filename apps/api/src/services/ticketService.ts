@@ -68,6 +68,7 @@ export class TicketService {
    * @param projectID The ID of the project that the ticket belongs to
    * @param userID The ID of the user performing the update
    * @param data The fields to update
+   * @param keyID The key the write came through, or `null` for the web app.
    * @throws HTTPException 400 if the status, assignee, labels or parent do not belong to the project, or the project is private and the request sets visibility
    * @throws HTTPException 404
    * @returns The updated ticket
@@ -85,7 +86,8 @@ export class TicketService {
       parentTicketID?: string | null;
       labelIDs?: string[];
       visibility?: "public" | "private";
-    }
+    },
+    keyID: string | null = null
   ) {
     return await db.transaction(async tx => {
       const before = await TicketSnapshots.load(tx, { ticketID });
@@ -128,7 +130,7 @@ export class TicketService {
       }
 
       const after = await TicketSnapshots.load(tx, { ticketID });
-      await ActivityService.logUpdate(tx, userID, before, after);
+      await ActivityService.logUpdate(tx, userID, before, after, keyID);
 
       if (!ticket) {
         [ticket] = await tx.select().from(tickets).where(eq(tickets.id, ticketID));

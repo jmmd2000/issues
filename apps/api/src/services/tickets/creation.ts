@@ -19,6 +19,8 @@ export type TicketCreateInput = {
   labelIDs?: string[];
   parentTicketID?: string;
   visibility?: "public" | "private";
+  /** The key the write came through. Leave it out for the web app. */
+  keyID?: string | null;
 };
 
 export class TicketCreation {
@@ -88,7 +90,7 @@ export class TicketCreation {
       await tx.insert(ticketLabels).values(data.labelIDs.map(labelID => ({ ticketID: ticket.id, labelID })));
     }
 
-    await ActivityService.logCreate(tx, data.reporterID, ticket);
+    await ActivityService.logCreate(tx, data.reporterID, ticket, data.keyID ?? null);
 
     return ticket;
   }
@@ -149,6 +151,7 @@ export class TicketCreation {
         ticketID: clone.id,
         projectID,
         userID,
+        keyID: data.keyID ?? null,
         action: "cloned_from",
         fieldName: null,
         oldValue: null,
@@ -157,6 +160,7 @@ export class TicketCreation {
 
       await ActivityService.logLink(tx, {
         userID,
+        keyID: data.keyID,
         kind: "added",
         linkType: "clones",
         source: { ticketID: clone.id, number: clone.number, title: clone.title, projectKey },

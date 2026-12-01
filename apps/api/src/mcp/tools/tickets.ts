@@ -166,7 +166,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: createInput,
       annotations: WRITES,
     },
-    ({ project, ...rest }) => runTool(caller, "create_ticket", WRITES, () => McpService.createTicket(caller.role, caller.userID, { projectKey: project, ...rest }))
+    ({ project, ...rest }) => runTool(caller, "create_ticket", WRITES, () => McpService.createTicket(caller.role, caller, { projectKey: project, ...rest }))
   );
 
   server.registerTool(
@@ -176,7 +176,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: updateInput,
       annotations: WRITES,
     },
-    ({ ref, ...patch }) => runTool(caller, "update_ticket", WRITES, () => McpService.patchTicket(caller.role, caller.userID, ref, patch))
+    ({ ref, ...patch }) => runTool(caller, "update_ticket", WRITES, () => McpService.patchTicket(caller.role, caller, ref, patch))
   );
 
   server.registerTool(
@@ -186,7 +186,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: { ref: ticketRef.describe("Ticket ref to move to the trash.") },
       annotations: DELETES,
     },
-    ({ ref }) => runTool(caller, "trash_ticket", DELETES, () => McpService.softDeleteTicket(caller.role, caller.userID, ref))
+    ({ ref }) => runTool(caller, "trash_ticket", DELETES, () => McpService.softDeleteTicket(caller.role, caller, ref))
   );
 
   server.registerTool(
@@ -210,7 +210,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: { ref: ticketRef.describe("Ref of a ticket currently in the trash.") },
       annotations: WRITES,
     },
-    ({ ref }) => runTool(caller, "restore_ticket", WRITES, () => McpService.restoreTicket(caller.role, caller.userID, ref))
+    ({ ref }) => runTool(caller, "restore_ticket", WRITES, () => McpService.restoreTicket(caller.role, caller, ref))
   );
 
   server.registerTool(
@@ -220,6 +220,6 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: cloneInput,
       annotations: WRITES,
     },
-    ({ ref, ...input }) => runTool(caller, "clone_ticket", WRITES, () => McpService.cloneTicket(caller.role, caller.userID, ref, input))
+    ({ ref, ...input }) => runTool(caller, "clone_ticket", WRITES, () => McpService.cloneTicket(caller.role, caller, ref, input))
   );
 }
