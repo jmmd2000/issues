@@ -5,6 +5,7 @@
   import { client } from "$lib/api/client";
   import AvatarForm from "$lib/components/forms/AvatarForm.svelte";
   import KeysForm from "$lib/components/forms/KeysForm.svelte";
+  import UndoWritesForm from "$lib/components/forms/UndoWritesForm.svelte";
   import PasswordForm from "$lib/components/forms/PasswordForm.svelte";
   import BuildInfo from "$lib/components/settings/BuildInfo.svelte";
   import SettingsNav from "$lib/components/settings/SettingsNav.svelte";
@@ -28,6 +29,26 @@
     }
     const body = (await res.json()) as { key: string; apiKey: ApiKey };
     return { ok: true as const, key: body.key, apiKey: body.apiKey };
+  }
+
+  async function previewUndo(since: string, keyID: string | null) {
+    const res = await client.api.keys.undo.preview.$post({ json: { since, ...(keyID && { keyID }) } });
+    if (!res.ok) {
+      const body = (await res.json()) as { message?: string };
+      return { ok: false as const, message: body.message };
+    }
+    const body = await res.json();
+    return { ok: true as const, changes: body.changes, skipped: body.skipped };
+  }
+
+  async function applyUndo(since: string, keyID: string | null) {
+    const res = await client.api.keys.undo.$post({ json: { since, ...(keyID && { keyID }) } });
+    if (!res.ok) {
+      const body = (await res.json()) as { message?: string };
+      return { ok: false as const, message: body.message };
+    }
+    const body = await res.json();
+    return { ok: true as const, done: body.done, skipped: body.skipped };
   }
 
   async function revokeKey(id: string) {
@@ -71,6 +92,9 @@
     <SettingsSection id="keys" title="Keys" lede="Keys let an AI assistant use your tickets through /mcp. A key acts as you. Read keys can only read.">
       <SettingsRow stacked>
         <KeysForm keys={data.apiKeys} onCreate={createKey} onRevoke={revokeKey} />
+      </SettingsRow>
+      <SettingsRow title="Undo writes" help="Roll back changes keys made since a time. Anything you changed yourself afterwards is left alone. You see the list before anything changes." stacked>
+        <UndoWritesForm keys={data.apiKeys} onPreview={previewUndo} onApply={applyUndo} />
       </SettingsRow>
     </SettingsSection>
 
