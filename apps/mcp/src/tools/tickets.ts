@@ -35,7 +35,7 @@ const createSchema = z.object({
   project: projectKeySchema.describe("Project key the ticket belongs to."),
   title: z.string().min(1).max(200).describe("Ticket title."),
   description: z.string().max(50_000).optional().describe("Markdown body."),
-  statusSlug: statusSlug.optional().describe("Status slug. Defaults to the project's first status."),
+  statusSlug: statusSlug.optional().describe("Status slug. Defaults to the project's first backlog status."),
   priority: priorityEnum.optional().describe("Priority. Defaults to 'medium'."),
   labels: z.array(labelName).optional().describe("Label names to attach."),
   assignee: assigneeName.nullable().optional().describe("Assignee name. Pass null to leave unassigned."),
