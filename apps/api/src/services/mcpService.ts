@@ -129,7 +129,7 @@ export class McpService {
    */
   static async listProjects(role: Role): Promise<{ projects: CompactProject[] }> {
     const baseQuery = db.select({ key: projects.key, name: projects.name }).from(projects);
-    const rows = role.isService ? await baseQuery.orderBy(asc(projects.key)) : await baseQuery.where(inArray(projects.id, Array.from(role.memberships.keys()))).orderBy(asc(projects.key));
+    const rows = await baseQuery.where(inArray(projects.id, Array.from(role.memberships.keys()))).orderBy(asc(projects.key));
     return { projects: rows };
   }
 
@@ -341,7 +341,7 @@ export class McpService {
   }
 
   /**
-   * Returns a project with the lists Claude needs to make valid mutations:
+   * Returns a project with the lists an assistant needs to make valid mutations:
    * members, statuses, and labels. Stats are excluded — call `getStats`
    * for those.
    * @param userID Authenticated user
@@ -362,7 +362,7 @@ export class McpService {
     });
     const notFound = new HTTPException(404, { message: `Project ${projectKey} not found.` });
     if (!project) throw notFound;
-    if (!role.isService && !role.memberships.has(project.id)) throw notFound;
+    if (!role.memberships.has(project.id)) throw notFound;
 
     return {
       project: {
@@ -416,7 +416,7 @@ export class McpService {
 
   /**
    * Returns ticket counts for a project, including a per-member breakdown
-   * keyed by user name (not ID) for Claude readability.
+   * keyed by user name (not ID) so an assistant can read it.
    */
   static async getStats(role: Role, projectKey: string): Promise<{ stats: CompactStats }> {
     const project = await McpService.resolveProject(role, projectKey);
@@ -608,7 +608,7 @@ export class McpService {
 
   /**
    * Lists every attachment on a ticket in compact form. Skips the storage key
-   * (internal) and the FK ids; surfaces a public-style URL so Claude can hand
+   * (internal) and the FK ids; surfaces a public-style URL so an assistant can hand
    * the link to the user without round-tripping.
    */
   static async listAttachments(role: Role, ref: string): Promise<{ attachments: CompactAttachment[] }> {
@@ -650,7 +650,7 @@ export class McpService {
 
     const notFound = new HTTPException(404, { message: `Project ${key} not found.` });
     if (!row) throw notFound;
-    if (!role.isService && !role.memberships.has(row.id)) throw notFound;
+    if (!role.memberships.has(row.id)) throw notFound;
 
     return { id: row.id, key: row.key };
   }
@@ -678,7 +678,7 @@ export class McpService {
       .where(eq(comments.id, commentID))
       .limit(1);
     if (!row) throw new HTTPException(404, { message: `Comment ${commentID} not found.` });
-    if (!role.isService && !role.memberships.has(row.projectID)) {
+    if (!role.memberships.has(row.projectID)) {
       throw new HTTPException(404, { message: `Comment ${commentID} not found.` });
     }
 

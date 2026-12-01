@@ -73,9 +73,8 @@ export const requireProjectAccess = (level: "member" | "owner") =>
     if (!project) throw notFound;
 
     const membership = role.memberships.get(project.id);
-    if (!membership) {
-      if (level === "owner" || !role.isService) throw notFound;
-    } else if (level === "owner" && membership !== "owner") {
+    if (!membership) throw notFound;
+    if (level === "owner" && membership !== "owner") {
       throw new HTTPException(403, { message: "Only the project owner can perform this action." });
     }
 

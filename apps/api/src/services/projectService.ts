@@ -67,12 +67,11 @@ export class ProjectService {
 
   /**
    * Gets all public projects for an un-authed user, additionally gets all
-   * member projects for an authed user. Service users see every project.
+   * member projects for an authed user.
    * @param role The caller's resolved role, if any
    * @returns An array of projects
    */
   static async getAllProjects(role: Role | undefined) {
-    if (role?.isService) return await db.select().from(projects);
     if (!role) return await db.select().from(projects).where(eq(projects.visibility, "public"));
 
     const memberIDs = Array.from(role.memberships.keys());
@@ -143,21 +142,6 @@ export class ProjectService {
       createdAt: projects.createdAt,
       updatedAt: projects.updatedAt,
     };
-
-    if (role.isService) {
-      const rows = await db
-        .select({
-          ...projectColumns,
-          openCount: sql<number>`count(${tickets.id}) filter (where ${statuses.category} in ('backlog', 'active') and ${tickets.deletedAt} is null)::int`,
-          lastActivityAt: isoTime(sql`max(${tickets.updatedAt}) filter (where ${tickets.deletedAt} is null)`),
-        })
-        .from(projects)
-        .leftJoin(tickets, eq(tickets.projectID, projects.id))
-        .leftJoin(statuses, eq(statuses.id, tickets.statusID))
-        .groupBy(projects.id)
-        .orderBy(...homePageOrder);
-      return rows.map(row => ({ ...row, isLocked: false as const }));
-    }
 
     const memberProjects = Array.from(role.memberships.keys());
     const memberClause = memberProjects.length
@@ -299,8 +283,8 @@ export class ProjectService {
    * @returns Stats blob suitable for the project Overview / Members tabs
    */
   static async getStats(projectID: string, role: Role | undefined) {
-    const memberOrService = role?.isService || !!role?.memberships.has(projectID);
-    const visibilityClause = memberOrService ? undefined : eq(tickets.visibility, "public");
+    const isMember = !!role?.memberships.has(projectID);
+    const visibilityClause = isMember ? undefined : eq(tickets.visibility, "public");
     const where = and(eq(tickets.projectID, projectID), isNull(tickets.deletedAt), visibilityClause);
 
     const [[totals], assigneeRows, reporterRows] = await Promise.all([

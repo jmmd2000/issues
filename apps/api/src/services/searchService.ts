@@ -48,7 +48,6 @@ type LabelRow = {
 };
 
 function projectVisibilityCondition(role: Role | undefined): SQL | undefined {
-  if (role?.isService) return undefined;
   const memberIDs = role ? Array.from(role.memberships.keys()) : [];
   if (memberIDs.length === 0) return eq(projects.visibility, "public");
   return requireCondition(or(eq(projects.visibility, "public"), inArray(projects.id, memberIDs)));
