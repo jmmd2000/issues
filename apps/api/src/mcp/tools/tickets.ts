@@ -6,7 +6,7 @@ import type { CompactTicketDetail } from "../../lib/types";
 import { McpService, SEARCH_PER_PAGE_MAX } from "../../services/mcpService";
 import type { McpCaller } from "../caller";
 import { assigneeName, DELETES, labelName, projectKey, READ_ONLY, statusSlug, ticketDescription, ticketRef, ticketTitle, WRITES } from "../inputs";
-import { errorResult, markdownResult, respond } from "../respond";
+import { markdownResult, runTool } from "../respond";
 
 const priority = z.enum(PRIORITIES);
 
@@ -95,7 +95,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       annotations: READ_ONLY,
     },
     args =>
-      respond("search_tickets", () =>
+      runTool(caller, "search_tickets", READ_ONLY, () =>
         McpService.searchTickets(caller.role, {
           q: args.q,
           projectKey: args.project,
@@ -119,14 +119,14 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: getInput,
       annotations: READ_ONLY,
     },
-    async ({ ref, full }) => {
-      try {
-        const { ticket } = await McpService.getTicket(caller.role, ref, { full });
-        return markdownResult(renderTicketDetail(ticket));
-      } catch (error) {
-        return errorResult(error, "get_ticket");
-      }
-    }
+    ({ ref, full }) =>
+      runTool(
+        caller,
+        "get_ticket",
+        READ_ONLY,
+        () => McpService.getTicket(caller.role, ref, { full }),
+        ({ ticket }) => markdownResult(renderTicketDetail(ticket))
+      )
   );
 
   server.registerTool(
@@ -137,7 +137,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: createInput,
       annotations: WRITES,
     },
-    ({ project, ...rest }) => respond("create_ticket", () => McpService.createTicket(caller.role, caller.userID, { projectKey: project, ...rest }))
+    ({ project, ...rest }) => runTool(caller, "create_ticket", WRITES, () => McpService.createTicket(caller.role, caller.userID, { projectKey: project, ...rest }))
   );
 
   server.registerTool(
@@ -147,7 +147,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: updateInput,
       annotations: WRITES,
     },
-    ({ ref, ...patch }) => respond("update_ticket", () => McpService.patchTicket(caller.role, caller.userID, ref, patch))
+    ({ ref, ...patch }) => runTool(caller, "update_ticket", WRITES, () => McpService.patchTicket(caller.role, caller.userID, ref, patch))
   );
 
   server.registerTool(
@@ -157,7 +157,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: { ref: ticketRef.describe("Ticket ref to soft-delete. Can be restored with restore_ticket.") },
       annotations: DELETES,
     },
-    ({ ref }) => respond("delete_ticket", () => McpService.softDeleteTicket(caller.role, caller.userID, ref))
+    ({ ref }) => runTool(caller, "delete_ticket", DELETES, () => McpService.softDeleteTicket(caller.role, caller.userID, ref))
   );
 
   server.registerTool(
@@ -167,7 +167,7 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: { ref: ticketRef.describe("Ref of a ticket currently in the trash.") },
       annotations: WRITES,
     },
-    ({ ref }) => respond("restore_ticket", () => McpService.restoreTicket(caller.role, caller.userID, ref))
+    ({ ref }) => runTool(caller, "restore_ticket", WRITES, () => McpService.restoreTicket(caller.role, caller.userID, ref))
   );
 
   server.registerTool(
@@ -177,6 +177,6 @@ export function registerTicketTools(server: McpServer, caller: McpCaller) {
       inputSchema: cloneInput,
       annotations: WRITES,
     },
-    ({ ref, ...input }) => respond("clone_ticket", () => McpService.cloneTicket(caller.role, caller.userID, ref, input))
+    ({ ref, ...input }) => runTool(caller, "clone_ticket", WRITES, () => McpService.cloneTicket(caller.role, caller.userID, ref, input))
   );
 }

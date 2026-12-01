@@ -4,7 +4,7 @@ import { LINK_TYPES } from "@issues/shared";
 import { McpService } from "../../services/mcpService";
 import type { McpCaller } from "../caller";
 import { DELETES, READ_ONLY, ticketRef, WRITES } from "../inputs";
-import { respond } from "../respond";
+import { runTool } from "../respond";
 
 const linkInput = {
   ref: ticketRef.describe("The ticket the link starts from (source side)."),
@@ -21,7 +21,7 @@ export function registerLinkTools(server: McpServer, caller: McpCaller) {
       inputSchema: { ref: ticketRef.describe("Ticket ref to list links for.") },
       annotations: READ_ONLY,
     },
-    ({ ref }) => respond("list_links", () => McpService.listLinks(caller.role, ref))
+    ({ ref }) => runTool(caller, "list_links", READ_ONLY, () => McpService.listLinks(caller.role, ref))
   );
 
   server.registerTool(
@@ -31,7 +31,7 @@ export function registerLinkTools(server: McpServer, caller: McpCaller) {
       inputSchema: linkInput,
       annotations: WRITES,
     },
-    ({ ref, target, linkType }) => respond("add_link", () => McpService.addLink(caller.role, caller.userID, ref, { target, linkType }))
+    ({ ref, target, linkType }) => runTool(caller, "add_link", WRITES, () => McpService.addLink(caller.role, caller.userID, ref, { target, linkType }))
   );
 
   server.registerTool(
@@ -42,7 +42,7 @@ export function registerLinkTools(server: McpServer, caller: McpCaller) {
       annotations: DELETES,
     },
     ({ ref, target, linkType }) =>
-      respond("remove_link", async () => {
+      runTool(caller, "remove_link", DELETES, async () => {
         await McpService.removeLink(caller.role, caller.userID, ref, { target, linkType });
         return { removed: true };
       })

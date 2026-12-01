@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { McpService } from "../../services/mcpService";
 import type { McpCaller } from "../caller";
 import { projectKey, READ_ONLY } from "../inputs";
-import { respond } from "../respond";
+import { runTool } from "../respond";
 
 const keyInput = { key: projectKey.describe("Project key, e.g. 'DASH'.") };
 
@@ -14,7 +14,7 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
       description: "List every project the authenticated user is a member of, returned as { key, name } pairs.",
       annotations: READ_ONLY,
     },
-    () => respond("list_projects", () => McpService.listProjects(caller.role))
+    () => runTool(caller, "list_projects", READ_ONLY, () => McpService.listProjects(caller.role))
   );
 
   server.registerTool(
@@ -24,7 +24,7 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
       inputSchema: keyInput,
       annotations: READ_ONLY,
     },
-    ({ key }) => respond("get_project", () => McpService.getProject(caller.role, key))
+    ({ key }) => runTool(caller, "get_project", READ_ONLY, () => McpService.getProject(caller.role, key))
   );
 
   server.registerTool(
@@ -34,7 +34,7 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
       inputSchema: keyInput,
       annotations: READ_ONLY,
     },
-    ({ key }) => respond("list_members", () => McpService.listMembers(caller.role, key))
+    ({ key }) => runTool(caller, "list_members", READ_ONLY, () => McpService.listMembers(caller.role, key))
   );
 
   server.registerTool(
@@ -44,7 +44,7 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
       inputSchema: keyInput,
       annotations: READ_ONLY,
     },
-    ({ key }) => respond("list_statuses", () => McpService.listStatuses(caller.role, key))
+    ({ key }) => runTool(caller, "list_statuses", READ_ONLY, () => McpService.listStatuses(caller.role, key))
   );
 
   server.registerTool(
@@ -54,7 +54,7 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
       inputSchema: keyInput,
       annotations: READ_ONLY,
     },
-    ({ key }) => respond("list_labels", () => McpService.listLabels(caller.role, key))
+    ({ key }) => runTool(caller, "list_labels", READ_ONLY, () => McpService.listLabels(caller.role, key))
   );
 
   server.registerTool(
@@ -64,6 +64,6 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
       inputSchema: keyInput,
       annotations: READ_ONLY,
     },
-    ({ key }) => respond("get_stats", () => McpService.getStats(caller.role, key))
+    ({ key }) => runTool(caller, "get_stats", READ_ONLY, () => McpService.getStats(caller.role, key))
   );
 }

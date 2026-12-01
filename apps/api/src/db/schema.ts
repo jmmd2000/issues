@@ -1,6 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import { boolean, pgEnum, pgTable, uuid, text, timestamp, jsonb, integer, primaryKey, unique, index, check, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
-import { ACTIVITY_ACTIONS, LINK_TYPES, PRIORITIES, STATUS_CATEGORIES } from "../lib/constants";
+import { ACTIVITY_ACTIONS, KEY_ACCESS_LEVELS, LINK_TYPES, PRIORITIES, STATUS_CATEGORIES } from "../lib/constants";
 import type { ActivityValue } from "../lib/types";
 import { tsvector } from "./types";
 
@@ -8,6 +8,7 @@ export const statusCategoryEnum = pgEnum("status_category", STATUS_CATEGORIES);
 export const priorityEnum = pgEnum("priority", PRIORITIES);
 export const activityActionEnum = pgEnum("activity_action", ACTIVITY_ACTIONS);
 export const linkTypeEnum = pgEnum("link_type", LINK_TYPES);
+export const keyAccessEnum = pgEnum("key_access", KEY_ACCESS_LEVELS);
 
 export const safeUserColumns = {
   id: true,
@@ -330,16 +331,19 @@ export const attachmentsRelations = relations(attachments, ({ one }) => ({
 }));
 
 // prettier-ignore
-export const apiTokens = pgTable("api_tokens", {
+export const apiKeys = pgTable("api_keys", {
   id: uuid("id").primaryKey().defaultRandom(),
   userID: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
-  tokenHash: text("token_hash").notNull().unique(),
+  access: keyAccessEnum("access").notNull().default("read"),
+  keyHash: text("key_hash").notNull().unique(),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+},
+  (table) => [index("idx_api_keys_user").on(table.userID)]
+);
 
-export const apiTokensRelations = relations(apiTokens, ({ one }) => ({
-  user: one(users, { fields: [apiTokens.userID], references: [users.id] }),
+export const apiKeysRelations = relations(apiKeys, ({ one }) => ({
+  user: one(users, { fields: [apiKeys.userID], references: [users.id] }),
 }));

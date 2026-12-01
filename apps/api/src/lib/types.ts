@@ -1,6 +1,6 @@
 import { db } from "../db";
-import { apiTokens, attachments, comments, labels, projectMembers, projects, statuses, ticketActivity, ticketCounters, ticketLabels, ticketLinks, tickets, users } from "../db/schema";
-import { ACTIVITY_ACTIONS, LINK_TYPES, PRIORITIES, SEARCH_SORT_COLUMNS, SEARCH_SORT_DIRECTIONS, STATUS_CATEGORIES } from "./constants";
+import { apiKeys, attachments, comments, labels, projectMembers, projects, statuses, ticketActivity, ticketCounters, ticketLabels, ticketLinks, tickets, users } from "../db/schema";
+import { ACTIVITY_ACTIONS, KEY_ACCESS_LEVELS, LINK_TYPES, PRIORITIES, SEARCH_SORT_COLUMNS, SEARCH_SORT_DIRECTIONS, STATUS_CATEGORIES } from "./constants";
 
 export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -10,6 +10,7 @@ export type SearchSortColumn = (typeof SEARCH_SORT_COLUMNS)[number];
 export type SearchSortDirection = (typeof SEARCH_SORT_DIRECTIONS)[number];
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 export type LinkType = (typeof LINK_TYPES)[number];
+export type KeyAccess = (typeof KEY_ACCESS_LEVELS)[number];
 
 export type Jsonified<T> = T extends Date ? string : T extends (infer U)[] ? Jsonified<U>[] : T extends object ? { [K in keyof T]: Jsonified<T[K]> } : T;
 
@@ -27,7 +28,7 @@ export type ActivityRow = typeof ticketActivity.$inferSelect;
 export type CommentRow = typeof comments.$inferSelect;
 export type TicketLinkRow = typeof ticketLinks.$inferSelect;
 export type AttachmentRow = typeof attachments.$inferSelect;
-export type ApiTokenRow = typeof apiTokens.$inferSelect;
+export type ApiKeyRow = typeof apiKeys.$inferSelect;
 
 export type Visibility = "public" | "private";
 
@@ -46,9 +47,8 @@ export type ProjectWithCount = Project & { openCount: number; isLocked: false; l
 /** The home page details of a project. `isLocked` is true for a private project the viewer cannot open. */
 export type PublicProject = Pick<Project, "id" | "key" | "name" | "description"> & { openCount: number; isLocked: boolean; lastActivityAt?: string | null };
 export type CurrentUser = Jsonified<Pick<UserRow, "id" | "name" | "email" | "avatarURL" | "createdAt">>;
-export type ApiToken = Jsonified<Pick<ApiTokenRow, "id" | "name" | "lastUsedAt" | "expiresAt" | "createdAt">>;
-export type CreatedApiToken = { token: string; apiToken: ApiToken };
-export type ServiceUser = Jsonified<Pick<UserRow, "id" | "name" | "email" | "avatarURL" | "createdAt">>;
+export type ApiKey = Jsonified<Pick<ApiKeyRow, "id" | "name" | "access" | "lastUsedAt" | "createdAt">>;
+export type CreatedApiKey = { key: string; apiKey: ApiKey };
 export type Status = Jsonified<StatusRow>;
 export type Label = Jsonified<LabelRow>;
 /** A label with the number of tickets that carry it. */
