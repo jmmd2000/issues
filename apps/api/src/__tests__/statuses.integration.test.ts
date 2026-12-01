@@ -3,6 +3,7 @@ import app from "../index";
 import { db } from "../db";
 import { statuses, projectMembers, ticketActivity, tickets } from "../db/schema";
 import { and, eq, ne } from "drizzle-orm";
+import type { StatusCategory } from "../lib/types";
 import { createAuthenticatedUser, createExtraUser, createProject, resetDatabase } from "./helpers";
 
 let cookies: string;
@@ -12,6 +13,25 @@ interface StatusResponse {
   id: string;
   category: string;
   position: number;
+}
+
+async function createTicketInStatus(title: string, statusID: string) {
+  const res = await app.request("/api/projects/TEST/tickets", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookies },
+    body: JSON.stringify({ title, statusID }),
+  });
+  const body = await res.json();
+  return body.ticket.id as string;
+}
+
+async function findStatusByCategory(category: StatusCategory) {
+  const [status] = await db
+    .select()
+    .from(statuses)
+    .where(and(eq(statuses.projectID, projectID), eq(statuses.category, category)))
+    .limit(1);
+  return status;
 }
 
 describe("POST /api/projects/:key/statuses", () => {
@@ -170,6 +190,37 @@ describe("PATCH /api/projects/:key/statuses/reorder", () => {
     const body = await reorderRes.json();
     const moved = body.statuses.find((status: StatusResponse) => status.id === backlogStatus.id);
     expect(moved.category).toBe("active");
+  });
+
+  it("keeps tickets on the board when their status moves into done", async () => {
+    const backlogStatus = await findStatusByCategory("backlog");
+    const ticketID = await createTicketInStatus("Moved", backlogStatus.id);
+
+    const reorderRes = await app.request("/api/projects/TEST/statuses/reorder", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookies },
+      body: JSON.stringify({ order: [{ id: backlogStatus.id, position: 20, category: "done" }] }),
+    });
+    expect(reorderRes.status).toBe(200);
+
+    const boardRes = await app.request("/api/projects/TEST/tickets", { headers: { Cookie: cookies } });
+    const board = await boardRes.json();
+    expect(board.tickets.map((ticket: { id: string }) => ticket.id)).toContain(ticketID);
+  });
+
+  it("clears completion dates when a status moves out of done", async () => {
+    const doneStatus = await findStatusByCategory("done");
+    const ticketID = await createTicketInStatus("Reopened", doneStatus.id);
+
+    const reorderRes = await app.request("/api/projects/TEST/statuses/reorder", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookies },
+      body: JSON.stringify({ order: [{ id: doneStatus.id, position: 30, category: "active" }] }),
+    });
+    expect(reorderRes.status).toBe(200);
+
+    const [row] = await db.select({ completedAt: tickets.completedAt }).from(tickets).where(eq(tickets.id, ticketID));
+    expect(row.completedAt).toBeNull();
   });
 
   it("returns 401 for non-authenticated requests", async () => {
@@ -336,6 +387,22 @@ describe("DELETE /api/projects/:key/statuses/:id", () => {
       expect(activityRows[0].oldValue).toEqual({ id: sourceStatus.id, name: sourceStatus.name });
       expect(activityRows[0].newValue).toEqual({ id: reassignStatus.id, name: reassignStatus.name });
     }
+  });
+
+  it("sets completion dates on tickets moved to a done status", async () => {
+    const backlogStatus = await findStatusByCategory("backlog");
+    const doneStatus = await findStatusByCategory("done");
+    const ticketID = await createTicketInStatus("Finished", backlogStatus.id);
+
+    const res = await app.request(`/api/projects/TEST/statuses/${backlogStatus.id}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json", Cookie: cookies },
+      body: JSON.stringify({ reassignTo: doneStatus.id }),
+    });
+    expect(res.status).toBe(204);
+
+    const [row] = await db.select({ completedAt: tickets.completedAt }).from(tickets).where(eq(tickets.id, ticketID));
+    expect(row.completedAt).toBeInstanceOf(Date);
   });
 
   it("does not write activity rows when no tickets are using the deleted status", async () => {
