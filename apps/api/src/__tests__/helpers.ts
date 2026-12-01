@@ -113,16 +113,17 @@ export async function updateProject(
     metadata?: Record<string, unknown>;
     visibility?: "public" | "private";
     showOnHomePage?: boolean;
+    hiddenFromKeys?: boolean;
     repo?: string | null;
     stack?: string[];
   } = {}
 ) {
-  const { name = "Updated Project", description = "An updated test project", metadata = {}, visibility = "public", showOnHomePage, repo = null, stack = [] } = overrides;
+  const { name = "Updated Project", description = "An updated test project", metadata = {}, visibility = "public", showOnHomePage, hiddenFromKeys, repo = null, stack = [] } = overrides;
 
   const res = await app.request(`/api/projects/${key}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Cookie: cookies },
-    body: JSON.stringify({ name, description, metadata, visibility, showOnHomePage, repo, stack }),
+    body: JSON.stringify({ name, description, metadata, visibility, showOnHomePage, hiddenFromKeys, repo, stack }),
   });
 
   const body = await res.json();
