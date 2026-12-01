@@ -180,6 +180,16 @@ describe("create_ticket", () => {
 describe("search_tickets", () => {
   beforeEach(setupProject);
 
+  it("filters by status category", async () => {
+    await createTicketRow({ title: "Open one", statusSlug: "todo" });
+    await createTicketRow({ title: "Open two", statusSlug: "in-progress" });
+    await createTicketRow({ title: "Finished", statusSlug: "done" });
+
+    const body = await callToolForJSON("search_tickets", { project: "TEST", statusCategory: ["backlog", "active"] }, bearerHeaders);
+    const titles = body.tickets.map((ticket: { title: string }) => ticket.title).sort();
+    expect(titles).toEqual(["Open one", "Open two"]);
+  });
+
   it("filters by status slug and label name", async () => {
     await createTicketRow({ title: "Bug A", statusSlug: "in-progress", labels: ["Bug"] });
     await createTicketRow({ title: "Feat A", statusSlug: "in-progress", labels: ["Feature"] });
@@ -301,22 +311,20 @@ describe("get_ticket", () => {
     expect(result.text).toContain("Parent: (none)");
   });
 
-  it("shows the parent ref in the compact and full forms", async () => {
+  it("shows the parent ref", async () => {
     await createTicketRow({ title: "Epic" });
     await createTicketRow({ title: "Child" });
     await setParent("TEST-2", "TEST-1");
 
-    const compact = await callTool("get_ticket", { ref: "TEST-2" }, bearerHeaders);
-    const full = await callTool("get_ticket", { ref: "TEST-2", full: true }, bearerHeaders);
-    expect(compact.text).toContain("Parent: TEST-1");
-    expect(full.text).toContain("Parent: TEST-1");
+    const result = await callTool("get_ticket", { ref: "TEST-2" }, bearerHeaders);
+    expect(result.text).toContain("Parent: TEST-1");
   });
 
   it("shows no parent when the parent is deleted", async () => {
     await createTicketRow({ title: "Epic" });
     await createTicketRow({ title: "Child" });
     await setParent("TEST-2", "TEST-1");
-    await callToolForJSON("delete_ticket", { ref: "TEST-1" }, bearerHeaders);
+    await callToolForJSON("trash_ticket", { ref: "TEST-1" }, bearerHeaders);
 
     const result = await callTool("get_ticket", { ref: "TEST-2" }, bearerHeaders);
     expect(result.text).toContain("Parent: (none)");
@@ -333,10 +341,10 @@ describe("get_ticket", () => {
   });
 });
 
-describe("get_ticket full flag", () => {
+describe("get_ticket include", () => {
   beforeEach(setupProject);
 
-  it("excerpts the description by default and marks it truncated", async () => {
+  it("returns the full description", async () => {
     const status = await statusBySlug("backlog");
     const long = "lorem ipsum ".repeat(60);
     await app.request("/api/projects/TEST/tickets", {
@@ -346,22 +354,34 @@ describe("get_ticket full flag", () => {
     });
 
     const result = await callTool("get_ticket", { ref: "TEST-1" }, bearerHeaders);
-    expect(result.text).toContain("Description truncated");
-    expect(result.text).not.toContain(long.trim());
+    expect(result.text).toContain(long.trim());
   });
 
-  it("returns the full description when full=true", async () => {
-    const status = await statusBySlug("backlog");
-    const long = "lorem ipsum ".repeat(60);
-    await app.request("/api/projects/TEST/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookies },
-      body: JSON.stringify({ title: "Long", description: long, statusID: status.id }),
-    });
+  it("leaves out comments, links and subtickets unless asked", async () => {
+    await createTicketRow({ title: "Parent" });
+    await createTicketRow({ title: "Child" });
+    await setParent("TEST-2", "TEST-1");
+    await callToolForJSON("add_comment", { ref: "TEST-1", body: "A comment body" }, bearerHeaders);
 
-    const result = await callTool("get_ticket", { ref: "TEST-1", full: true }, bearerHeaders);
-    expect(result.text).not.toContain("Description truncated");
-    expect(result.text).toContain(long.trim());
+    const result = await callTool("get_ticket", { ref: "TEST-1" }, bearerHeaders);
+    expect(result.text).not.toContain("A comment body");
+    expect(result.text).not.toContain("## Subtickets");
+  });
+
+  it("returns comments, links and subtickets in one call", async () => {
+    await createTicketRow({ title: "Parent" });
+    await createTicketRow({ title: "Child" });
+    await createTicketRow({ title: "Blocker" });
+    await setParent("TEST-2", "TEST-1");
+    await callToolForJSON("add_link", { ref: "TEST-3", target: "TEST-1", linkType: "blocks" }, bearerHeaders);
+    const { commentID } = await callToolForJSON("add_comment", { ref: "TEST-1", body: "A comment body" }, bearerHeaders);
+
+    const result = await callTool("get_ticket", { ref: "TEST-1", include: ["comments", "links", "subtickets"] }, bearerHeaders);
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("TEST-2  Child");
+    expect(result.text).toContain("TEST-3  Blocker");
+    expect(result.text).toContain("A comment body");
+    expect(result.text).toContain(commentID);
   });
 });
 
@@ -565,36 +585,6 @@ describe("get_project", () => {
   });
 });
 
-describe("list_members", () => {
-  beforeEach(setupProject);
-
-  it("returns just the member list", async () => {
-    const body = await callToolForJSON("list_members", { key: "TEST" }, bearerHeaders);
-    expect(body.members).toEqual([{ name: "Test User", email: "test@test.com", role: "owner" }]);
-  });
-});
-
-describe("list_statuses", () => {
-  beforeEach(setupProject);
-
-  it("returns statuses ordered by category then name", async () => {
-    const body = await callToolForJSON("list_statuses", { key: "TEST" }, bearerHeaders);
-    const categories = body.statuses.map((status: { category: string }) => status.category);
-    expect(categories.indexOf("backlog")).toBeLessThan(categories.indexOf("active"));
-    expect(categories.indexOf("active")).toBeLessThan(categories.indexOf("done"));
-  });
-});
-
-describe("list_labels", () => {
-  beforeEach(setupProject);
-
-  it("returns labels alphabetised", async () => {
-    const body = await callToolForJSON("list_labels", { key: "TEST" }, bearerHeaders);
-    const names = body.labels.map((label: { name: string }) => label.name);
-    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
-  });
-});
-
 describe("get_stats", () => {
   beforeEach(setupProject);
 
@@ -611,19 +601,41 @@ describe("get_stats", () => {
   });
 });
 
-describe("delete_ticket", () => {
+describe("trash_ticket", () => {
   beforeEach(setupProject);
 
-  it("soft-deletes the ticket", async () => {
+  it("moves the ticket to the trash", async () => {
     await createTicketRow();
-    await callToolForJSON("delete_ticket", { ref: "TEST-1" }, bearerHeaders);
+    await callToolForJSON("trash_ticket", { ref: "TEST-1" }, bearerHeaders);
 
     const detail = await callTool("get_ticket", { ref: "TEST-1" }, bearerHeaders);
     expect(detail.isError).toBe(true);
   });
 
   it("refuses a non-existent ticket", async () => {
-    const result = await callTool("delete_ticket", { ref: "TEST-999" }, bearerHeaders);
+    const result = await callTool("trash_ticket", { ref: "TEST-999" }, bearerHeaders);
+    expect(result.isError).toBe(true);
+  });
+});
+
+describe("list_trash", () => {
+  beforeEach(setupProject);
+
+  it("lists only trashed tickets", async () => {
+    await createTicketRow({ title: "Kept" });
+    await createTicketRow({ title: "Trashed" });
+    await callToolForJSON("trash_ticket", { ref: "TEST-2" }, bearerHeaders);
+
+    const body = await callToolForJSON("list_trash", { project: "TEST" }, bearerHeaders);
+    expect(body.total).toBe(1);
+    expect(body.tickets).toEqual([expect.objectContaining({ ref: "TEST-2", title: "Trashed" })]);
+  });
+
+  it("refuses a project the caller is not a member of", async () => {
+    const other = await createExtraUser("Other", "other@test.com");
+    await createProject(other.cookies, { key: "OTHER", name: "Other Project", visibility: "private" });
+
+    const result = await callTool("list_trash", { project: "OTHER" }, bearerHeaders);
     expect(result.isError).toBe(true);
   });
 });
@@ -633,7 +645,7 @@ describe("restore_ticket", () => {
 
   it("restores a soft-deleted ticket", async () => {
     await createTicketRow();
-    await callToolForJSON("delete_ticket", { ref: "TEST-1" }, bearerHeaders);
+    await callToolForJSON("trash_ticket", { ref: "TEST-1" }, bearerHeaders);
     await callToolForJSON("restore_ticket", { ref: "TEST-1" }, bearerHeaders);
 
     const detail = await callTool("get_ticket", { ref: "TEST-1" }, bearerHeaders);

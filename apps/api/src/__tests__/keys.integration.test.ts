@@ -18,7 +18,7 @@ const writeToolArgs: Record<string, Record<string, unknown>> = {
   remove_link: { ref: "TEST-1", target: "TEST-2", linkType: "blocks" },
   create_ticket: { project: "TEST", title: "x" },
   update_ticket: { ref: "TEST-1", title: "x" },
-  delete_ticket: { ref: "TEST-1" },
+  trash_ticket: { ref: "TEST-1" },
   restore_ticket: { ref: "TEST-1" },
   clone_ticket: { ref: "TEST-1", title: "x" },
   add_comment: { ref: "TEST-1", body: "x" },
