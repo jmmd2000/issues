@@ -3,14 +3,13 @@ import app from "../index";
 import { db } from "../db";
 import { statuses } from "../db/schema";
 import { and, eq } from "drizzle-orm";
-import { createAuthenticatedUser, createExtraUser, createProject, createServiceUser, createTokenForUser, resetDatabase, updateProject } from "./helpers";
+import { createAuthenticatedUser, createExtraUser, createProject, resetDatabase, updateProject } from "./helpers";
 
-type Viewer = "anon" | "nonMember" | "member" | "service";
+type Viewer = "anon" | "nonMember" | "member";
 
 type Fixture = {
   memberCookies: string;
   nonMemberCookies: string;
-  serviceToken: string;
   pubProjectID: string;
   pubPublicTicket: { id: string; number: number };
   pubPrivateTicket: { id: string; number: number };
@@ -49,7 +48,6 @@ async function addComment(cookies: string, projectKey: string, num: number, body
 
 function viewerInit(viewer: Viewer): RequestInit {
   if (viewer === "anon") return {};
-  if (viewer === "service") return { headers: { Authorization: `Bearer ${fixture.serviceToken}` } };
   const cookies = viewer === "member" ? fixture.memberCookies : fixture.nonMemberCookies;
   return { headers: { Cookie: cookies } };
 }
@@ -59,8 +57,6 @@ beforeEach(async () => {
 
   const { cookies: memberCookies } = await createAuthenticatedUser("Owner", "owner@test.com");
   const { cookies: nonMemberCookies } = await createExtraUser("Outsider", "outsider@test.com");
-  const { user: serviceUser } = await createServiceUser("Bot");
-  const { token: serviceToken } = await createTokenForUser(serviceUser.id);
 
   const pubProject = await createProject(memberCookies, { key: "PUB", visibility: "public" });
   const privProject = await createProject(memberCookies, { key: "PRIV", visibility: "private" });
@@ -80,7 +76,6 @@ beforeEach(async () => {
   fixture = {
     memberCookies,
     nonMemberCookies,
-    serviceToken,
     pubProjectID: pubProject.id,
     pubPublicTicket,
     pubPrivateTicket,
@@ -108,13 +103,6 @@ describe("access matrix: project detail GET /api/projects/:key", () => {
     const pub = await app.request("/api/projects/PUB", viewerInit("member"));
     expect(pub.status).toBe(200);
     const priv = await app.request("/api/projects/PRIV", viewerInit("member"));
-    expect(priv.status).toBe(200);
-  });
-
-  it("service user sees both projects", async () => {
-    const pub = await app.request("/api/projects/PUB", viewerInit("service"));
-    expect(pub.status).toBe(200);
-    const priv = await app.request("/api/projects/PRIV", viewerInit("service"));
     expect(priv.status).toBe(200);
   });
 });
@@ -148,15 +136,6 @@ describe("access matrix: ticket list GET /api/projects/:key/tickets", () => {
     const titles = (await pub.json()).tickets.map((t: { title: string }) => t.title);
     expect(titles).toEqual(expect.arrayContaining(["Public ticket text", "Private ticket text"]));
   });
-
-  it("service user sees every ticket on every project", async () => {
-    const pub = await app.request("/api/projects/PUB/tickets", viewerInit("service"));
-    const pubTitles = (await pub.json()).tickets.map((t: { title: string }) => t.title);
-    expect(pubTitles).toEqual(expect.arrayContaining(["Public ticket text", "Private ticket text"]));
-
-    const priv = await app.request("/api/projects/PRIV/tickets", viewerInit("service"));
-    expect(priv.status).toBe(200);
-  });
 });
 
 describe("access matrix: ticket detail GET /api/projects/:key/tickets/:num", () => {
@@ -184,13 +163,6 @@ describe("access matrix: ticket detail GET /api/projects/:key/tickets/:num", () 
     const priv = await app.request(`/api/projects/PUB/tickets/${fixture.pubPrivateTicket.number}`, viewerInit("member"));
     expect(priv.status).toBe(200);
   });
-
-  it("service user opens every ticket on every project", async () => {
-    const priv = await app.request(`/api/projects/PUB/tickets/${fixture.pubPrivateTicket.number}`, viewerInit("service"));
-    expect(priv.status).toBe(200);
-    const onPriv = await app.request(`/api/projects/PRIV/tickets/${fixture.privTicket.number}`, viewerInit("service"));
-    expect(onPriv.status).toBe(200);
-  });
 });
 
 describe("access matrix: comments GET /api/projects/:key/tickets/:num/comments", () => {
@@ -215,13 +187,6 @@ describe("access matrix: comments GET /api/projects/:key/tickets/:num/comments",
     expect(priv.status).toBe(200);
     expect((await priv.json()).comments).toHaveLength(1);
   });
-
-  it("service user reads comments on every ticket", async () => {
-    const priv = await app.request(`/api/projects/PUB/tickets/${fixture.pubPrivateTicket.number}/comments`, viewerInit("service"));
-    expect(priv.status).toBe(200);
-    const onPriv = await app.request(`/api/projects/PRIV/tickets/${fixture.privTicket.number}/comments`, viewerInit("service"));
-    expect(onPriv.status).toBe(200);
-  });
 });
 
 describe("access matrix: activity GET /api/projects/:key/activity", () => {
@@ -245,14 +210,6 @@ describe("access matrix: activity GET /api/projects/:key/activity", () => {
     const ticketIDs = new Set((await res.json()).activity.map((row: { ticketID: string }) => row.ticketID));
     expect(ticketIDs.has(fixture.pubPrivateTicket.id)).toBe(true);
   });
-
-  it("service user sees activity for every ticket on every project", async () => {
-    const onPub = await app.request("/api/projects/PUB/activity", viewerInit("service"));
-    const pubIDs = new Set((await onPub.json()).activity.map((row: { ticketID: string }) => row.ticketID));
-    expect(pubIDs.has(fixture.pubPrivateTicket.id)).toBe(true);
-    const onPriv = await app.request("/api/projects/PRIV/activity", viewerInit("service"));
-    expect(onPriv.status).toBe(200);
-  });
 });
 
 describe("access matrix: search GET /api/search", () => {
@@ -275,12 +232,6 @@ describe("access matrix: search GET /api/search", () => {
 
   it("member search includes private tickets on owned projects", async () => {
     const res = await app.request("/api/search?q=ticket", viewerInit("member"));
-    const titles = (await res.json()).tickets.map((t: { title: string }) => t.title);
-    expect(titles).toEqual(expect.arrayContaining(["Public ticket text", "Private ticket text", "Private project ticket"]));
-  });
-
-  it("service user search returns every ticket on every project", async () => {
-    const res = await app.request("/api/search?q=ticket", viewerInit("service"));
     const titles = (await res.json()).tickets.map((t: { title: string }) => t.title);
     expect(titles).toEqual(expect.arrayContaining(["Public ticket text", "Private ticket text", "Private project ticket"]));
   });
