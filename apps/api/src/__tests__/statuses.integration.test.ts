@@ -131,6 +131,14 @@ describe("GET /api/projects/:key/statuses", () => {
     expect(statuses[statuses.length - 1].category).toBe("cancelled");
   });
 
+  it("seeds Blocked before In Progress in the active category", async () => {
+    const res = await app.request("/api/projects/TEST/statuses", { headers: { Cookie: cookies } });
+
+    const body = await res.json();
+    const activeNames = body.statuses.filter((status: StatusResponse) => status.category === "active").map((status: { name: string }) => status.name);
+    expect(activeNames).toEqual(["Blocked", "In Progress", "In Review"]);
+  });
+
   it("returns 401 for non-authenticated requests", async () => {
     const res = await app.request("/api/projects/TEST/statuses");
     expect(res.status).toBe(401);
