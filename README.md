@@ -109,6 +109,8 @@ Each tool says whether it only reads or can delete, so an assistant can run read
 
 Keys work only on `/mcp`. Every other route needs a signed-in session. Each key can make 120 tool calls a minute.
 
+History shows which changes came through a key, such as "James via Laptop". A project can be hidden from keys in its settings. If an assistant makes a mess, Undo writes in the Keys section rolls back its changes since a time, and leaves anything you changed yourself afterwards alone.
+
 The dev seed makes a read and edit key, `issues_` followed by 64 `d` characters, and prints it.
 
 ## Deployment
