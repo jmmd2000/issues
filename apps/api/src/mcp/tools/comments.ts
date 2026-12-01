@@ -3,7 +3,7 @@ import { z } from "zod";
 import { McpService } from "../../services/mcpService";
 import type { McpCaller } from "../caller";
 import { commentBody, DELETES, READ_ONLY, ticketRef, WRITES } from "../inputs";
-import { respond } from "../respond";
+import { runTool } from "../respond";
 
 const commentID = z.uuid();
 
@@ -19,7 +19,7 @@ export function registerCommentTools(server: McpServer, caller: McpCaller) {
       },
       annotations: WRITES,
     },
-    ({ ref, body }) => respond("add_comment", () => McpService.addComment(caller.role, caller.userID, ref, body))
+    ({ ref, body }) => runTool(caller, "add_comment", WRITES, () => McpService.addComment(caller.role, caller.userID, ref, body))
   );
 
   server.registerTool(
@@ -29,7 +29,7 @@ export function registerCommentTools(server: McpServer, caller: McpCaller) {
       inputSchema: { ref: ticketRef.describe("Ticket ref.") },
       annotations: READ_ONLY,
     },
-    ({ ref }) => respond("list_comments", () => McpService.listComments(caller.role, ref))
+    ({ ref }) => runTool(caller, "list_comments", READ_ONLY, () => McpService.listComments(caller.role, ref))
   );
 
   server.registerTool(
@@ -42,7 +42,7 @@ export function registerCommentTools(server: McpServer, caller: McpCaller) {
       },
       annotations: WRITES,
     },
-    ({ id, body }) => respond("update_comment", () => McpService.updateComment(caller.role, caller.userID, id, body))
+    ({ id, body }) => runTool(caller, "update_comment", WRITES, () => McpService.updateComment(caller.role, caller.userID, id, body))
   );
 
   server.registerTool(
@@ -53,7 +53,7 @@ export function registerCommentTools(server: McpServer, caller: McpCaller) {
       annotations: DELETES,
     },
     ({ id }) =>
-      respond("delete_comment", async () => {
+      runTool(caller, "delete_comment", DELETES, async () => {
         await McpService.deleteComment(caller.role, caller.userID, id);
         return { deleted: true };
       })

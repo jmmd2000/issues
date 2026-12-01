@@ -4,13 +4,13 @@ import { HTTPException } from "hono/http-exception";
 import { db } from "../db";
 import { sessions } from "../db/schema";
 import { eq, and, gt } from "drizzle-orm";
-import { TokenService } from "../services/tokenService";
+import { KeyService } from "../services/keyService";
 import { loadRole, type Role } from "../lib/access";
+import type { KeyAccess } from "../lib/types";
 
-type AuthMethod = "session" | "token";
-
-type Env = { Variables: { userID: string; role: Role; authMethod: AuthMethod } };
+type Env = { Variables: { userID: string; role: Role } };
 type OptionalEnv = { Variables: { userID?: string; role?: Role } };
+type KeyEnv = { Variables: { userID: string; role: Role; keyID: string; keyAccess: KeyAccess } };
 
 const BEARER_PREFIX = "Bearer ";
 
@@ -33,79 +33,52 @@ function extractBearer(authHeader: string | undefined) {
 }
 
 /**
- * Requires either a valid session cookie or a valid `Authorization: Bearer`
- * token. Cookie wins if both are present so cookie-authenticated routes are
- * unaffected by stray bearer headers from non-browser clients.
- *
- * Sets `userID`, `role` and `authMethod` on the context for downstream handlers.
+ * Requires a valid session cookie. Keys are refused here: they work only on `/mcp`.
+ * Sets `userID` and `role` on the context.
  */
 export const requireAuth = createMiddleware<Env>(async (c, next) => {
   const sessionID = getCookie(c, "session_id");
-  if (sessionID) {
-    const session = await findValidSession(sessionID);
-    if (!session) throw new HTTPException(401, { message: "Session expired." });
-    c.set("userID", session.userID);
-    c.set("role", await loadRole(session.userID));
-    c.set("authMethod", "session");
-    await next();
-    return;
-  }
+  if (!sessionID) throw new HTTPException(401, { message: "Not authenticated." });
 
-  const raw = extractBearer(c.req.header("authorization"));
-  if (raw) {
-    const token = await TokenService.findByRawToken(raw);
-    if (!token) throw new HTTPException(401, { message: "Invalid or expired token." });
-    c.set("userID", token.userID);
-    c.set("role", await loadRole(token.userID));
-    c.set("authMethod", "token");
-    await next();
-    return;
-  }
-
-  throw new HTTPException(401, { message: "Not authenticated." });
-});
-
-/**
- * Refuses a request that signed in with a bearer token, so a leaked token
- * can't create more tokens. Must run after `requireAuth`. Service users have
- * no usable password, so only a human can hold a session.
- * @throws HTTPException 403 when the request used a bearer token
- */
-export const requireSession = createMiddleware<Env>(async (c, next) => {
-  if (c.get("authMethod") !== "session") throw new HTTPException(403, { message: "Sign in to create a token." });
+  const session = await findValidSession(sessionID);
+  if (!session) throw new HTTPException(401, { message: "Session expired." });
+  c.set("userID", session.userID);
+  c.set("role", await loadRole(session.userID));
   await next();
 });
 
 /**
- * Resolves identity when present but allows anonymous access.
- *
- * No credentials: continues as anonymous (no `userID` or `role` set).
- *
- * Invalid cookie or invalid/expired bearer: rejects with 401.
- *
- * Valid credentials: sets `userID` and `role` on the context. Cookie wins if
- * both are present.
+ * Resolves the session when there is one, but allows anonymous access.
+ * An invalid session cookie is refused with 401. Keys are ignored, so a request with
+ * only a key is anonymous.
  */
 export const optionalAuth = createMiddleware<OptionalEnv>(async (c, next) => {
   const sessionID = getCookie(c, "session_id");
-  if (sessionID) {
-    const session = await findValidSession(sessionID);
-    if (!session) throw new HTTPException(401, { message: "Session expired." });
-    c.set("userID", session.userID);
-    c.set("role", await loadRole(session.userID));
+  if (!sessionID) {
     await next();
     return;
   }
 
+  const session = await findValidSession(sessionID);
+  if (!session) throw new HTTPException(401, { message: "Session expired." });
+  c.set("userID", session.userID);
+  c.set("role", await loadRole(session.userID));
+  await next();
+});
+
+/**
+ * Requires a valid key as an `Authorization: Bearer` header. Only `/mcp` uses it.
+ * Sets `userID`, `role`, `keyID` and `keyAccess` on the context. The key acts as the user who made it.
+ */
+export const requireKey = createMiddleware<KeyEnv>(async (c, next) => {
   const raw = extractBearer(c.req.header("authorization"));
-  if (raw) {
-    const token = await TokenService.findByRawToken(raw);
-    if (!token) throw new HTTPException(401, { message: "Invalid or expired token." });
-    c.set("userID", token.userID);
-    c.set("role", await loadRole(token.userID));
-    await next();
-    return;
-  }
+  if (!raw) throw new HTTPException(401, { message: "Send a key as a bearer token." });
 
+  const key = await KeyService.findByRawKey(raw);
+  if (!key) throw new HTTPException(401, { message: "The key is not valid or was revoked." });
+  c.set("userID", key.userID);
+  c.set("role", await loadRole(key.userID));
+  c.set("keyID", key.id);
+  c.set("keyAccess", key.access);
   await next();
 });

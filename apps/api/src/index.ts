@@ -10,7 +10,7 @@ import { db } from "./db";
 import { getEnv } from "./lib/env";
 import { reportError, startErrorReporting } from "./lib/errorReporting";
 import { auth } from "./routes/auth";
-import { tokens } from "./routes/tokens";
+import { keys } from "./routes/keys";
 import { mcp } from "./routes/mcp";
 import { projects } from "./routes/projects";
 import { labels } from "./routes/labels";
@@ -23,7 +23,6 @@ import { attachments } from "./routes/attachments";
 import { uploads } from "./routes/uploads";
 import { search } from "./routes/search";
 import { users } from "./routes/users";
-import { serviceUsers } from "./routes/serviceUsers";
 import { build } from "./routes/build";
 import { health } from "./routes/health";
 export type {
@@ -38,9 +37,9 @@ export type {
   ProjectWithCount,
   PublicProject,
   CurrentUser,
-  ApiToken,
-  CreatedApiToken,
-  ServiceUser,
+  ApiKey,
+  CreatedApiKey,
+  KeyAccess,
   Status,
   Label,
   LabelWithCount,
@@ -110,7 +109,7 @@ app.onError((err, c) => {
 const routes = app
   .route("", health)
   .route("", auth)
-  .route("", tokens)
+  .route("", keys)
   .route("", projects)
   .route("", labels)
   .route("", statuses)
@@ -121,7 +120,6 @@ const routes = app
   .route("", attachments)
   .route("", search)
   .route("", users)
-  .route("", serviceUsers)
   .route("", build)
   .route("", uploads)
   .route("", mcp);

@@ -1,34 +1,33 @@
 <script lang="ts">
-  import type { ApiToken } from "@issues/api";
+  import type { ApiKey, KeyAccess } from "@issues/api";
   import { Copy, Plus } from "@lucide/svelte";
-  import { DEFAULT_EXPIRY_DAYS, EXPIRY_CHOICES, daysLeft, expiryLabel } from "$lib/tokens";
   import Button from "$lib/components/ui/Button.svelte";
   import SegmentedControl, { type SegmentedOption } from "$lib/components/ui/SegmentedControl.svelte";
   import FormMessage, { type FormMessage as FormMessageType } from "./FormMessage.svelte";
 
-  type CreateResult = { ok: true; token: string; apiToken: ApiToken } | { ok: false; message?: string; fieldErrors?: Record<string, string> };
+  type CreateResult = { ok: true; key: string; apiKey: ApiKey } | { ok: false; message?: string; fieldErrors?: Record<string, string> };
   type RevokeResult = { ok: true } | { ok: false; message?: string };
 
   let {
-    tokens,
+    keys,
     onCreate,
     onRevoke,
-    placeholder = "Token name, e.g. Claude Code",
-    emptyText = "No tokens yet. Create one below to authenticate the MCP server.",
   }: {
-    tokens: ApiToken[];
-    onCreate: (name: string, expiresInDays: number) => Promise<CreateResult>;
+    keys: ApiKey[];
+    onCreate: (name: string, access: KeyAccess) => Promise<CreateResult>;
     onRevoke: (id: string) => Promise<RevokeResult>;
-    placeholder?: string;
-    emptyText?: string;
   } = $props();
 
-  const expiryOptions: SegmentedOption<string>[] = EXPIRY_CHOICES.map(days => ({ value: String(days), label: `${days} days` }));
+  const accessLabels: Record<KeyAccess, string> = { read: "Read", edit: "Read and edit" };
+  const accessOptions: SegmentedOption<KeyAccess>[] = [
+    { value: "read", label: accessLabels.read },
+    { value: "edit", label: accessLabels.edit },
+  ];
 
   // svelte-ignore state_referenced_locally
-  let tokenList = $state([...tokens]);
+  let keyList = $state([...keys]);
   let name = $state("");
-  let expiry = $state(String(DEFAULT_EXPIRY_DAYS));
+  let access = $state<KeyAccess>("read");
   let fieldErrors: Record<string, string> = $state({});
   let message = $state<FormMessageType | null>(null);
   let submitting = $state(false);
@@ -53,16 +52,16 @@
     fieldErrors = {};
     message = null;
     try {
-      const result = await onCreate(name.trim(), Number(expiry));
+      const result = await onCreate(name.trim(), access);
       if (!result.ok) {
-        message = { type: "error", text: result.message ?? "Failed to create token." };
+        message = { type: "error", text: result.message ?? "Failed to create key." };
         fieldErrors = result.fieldErrors ?? {};
         return;
       }
-      tokenList = [result.apiToken, ...tokenList];
-      revealed = [{ id: result.apiToken.id, name: result.apiToken.name, value: result.token }, ...revealed];
+      keyList = [result.apiKey, ...keyList];
+      revealed = [{ id: result.apiKey.id, name: result.apiKey.name, value: result.key }, ...revealed];
       name = "";
-      expiry = String(DEFAULT_EXPIRY_DAYS);
+      access = "read";
     } catch {
       message = { type: "error", text: "Network error. Please try again." };
     } finally {
@@ -83,18 +82,18 @@
     revealed = revealed.filter(item => item.id !== id);
   }
 
-  async function confirmRevoke(token: ApiToken) {
+  async function confirmRevoke(apiKey: ApiKey) {
     if (revoking) return;
 
     revoking = true;
     message = null;
     try {
-      const result = await onRevoke(token.id);
+      const result = await onRevoke(apiKey.id);
       if (!result.ok) {
-        message = { type: "error", text: result.message ?? "Failed to revoke token." };
+        message = { type: "error", text: result.message ?? "Failed to revoke key." };
         return;
       }
-      tokenList = tokenList.filter(item => item.id !== token.id);
+      keyList = keyList.filter(item => item.id !== apiKey.id);
       confirmingID = null;
     } catch {
       message = { type: "error", text: "Network error. Please try again." };
@@ -104,11 +103,11 @@
   }
 </script>
 
-<div class="tokens">
+<div class="keys">
   {#each revealed as item (item.id)}
     <div class="reveal" role="status">
-      <div class="reveal-title">Copy the token for {item.name} now. It is not shown again.</div>
-      <div class="reveal-token">
+      <div class="reveal-title">Copy the key for {item.name} now. It is not shown again.</div>
+      <div class="reveal-key">
         <code>{item.value}</code>
         <Button type="button" variant="secondary" size="sm" onclick={() => void handleCopy(item)}><Copy size={13} strokeWidth={2} /> {copiedID === item.id ? "Copied" : "Copy"}</Button>
       </div>
@@ -116,26 +115,25 @@
     </div>
   {/each}
 
-  {#if tokenList.length === 0}
-    <p class="empty">{emptyText}</p>
+  {#if keyList.length === 0}
+    <p class="empty">No keys yet. Create one to connect an AI assistant.</p>
   {:else}
-    <ul class="token-list">
-      {#each tokenList as token (token.id)}
-        {@const expiryInfo = expiryLabel(daysLeft(token.expiresAt))}
-        <li class="token-row">
-          <div class="token-info">
-            <span class="token-name">{token.name}</span>
-            <span class="token-meta">Created {formatDate(token.createdAt)} · Last used {formatDate(token.lastUsedAt)}</span>
+    <ul class="key-list">
+      {#each keyList as apiKey (apiKey.id)}
+        <li class="key-row">
+          <div class="key-info">
+            <span class="key-name">{apiKey.name}</span>
+            <span class="key-meta">Created {formatDate(apiKey.createdAt)} · Last used {formatDate(apiKey.lastUsedAt)}</span>
           </div>
-          <span class="expiry" data-tone={expiryInfo.tone}>{expiryInfo.text}</span>
-          {#if confirmingID === token.id}
+          <span class="access" data-access={apiKey.access}>{accessLabels[apiKey.access]}</span>
+          {#if confirmingID === apiKey.id}
             <span class="confirm">
-              <span>Revoke {token.name}?</span>
-              <Button type="button" variant="danger" size="sm" disabled={revoking} onclick={() => void confirmRevoke(token)}>{revoking ? "Revoking..." : "Revoke"}</Button>
+              <span>Revoke {apiKey.name}?</span>
+              <Button type="button" variant="danger" size="sm" disabled={revoking} onclick={() => void confirmRevoke(apiKey)}>{revoking ? "Revoking..." : "Revoke"}</Button>
               <Button type="button" variant="secondary" size="sm" disabled={revoking} onclick={() => (confirmingID = null)}>Cancel</Button>
             </span>
           {:else}
-            <Button type="button" variant="secondary" size="sm" aria-label={`Revoke token ${token.name}`} onclick={() => (confirmingID = token.id)}>Revoke</Button>
+            <Button type="button" variant="secondary" size="sm" aria-label={`Revoke key ${apiKey.name}`} onclick={() => (confirmingID = apiKey.id)}>Revoke</Button>
           {/if}
         </li>
       {/each}
@@ -151,17 +149,17 @@
     }}
   >
     <div class="field">
-      <label for="token-name" class="form-label">Name</label>
-      <input type="text" id="token-name" class="form-input" bind:value={name} {placeholder} maxlength="80" disabled={submitting} />
+      <label for="key-name" class="form-label">Name</label>
+      <input type="text" id="key-name" class="form-input" bind:value={name} placeholder="Where the key is used, e.g. Laptop" maxlength="80" disabled={submitting} />
     </div>
     <div class="field">
-      <span class="form-label">Expires after</span>
-      <SegmentedControl bind:value={expiry} options={expiryOptions} label="Expires after" size="sm" disabled={submitting} />
+      <span class="form-label">Access</span>
+      <SegmentedControl bind:value={access} options={accessOptions} label="Access" size="sm" disabled={submitting} />
     </div>
     <div class="create-footer">
       <Button type="submit" disabled={!canCreate}>
         <Plus size={14} />
-        {submitting ? "Creating..." : "Create token"}
+        {submitting ? "Creating..." : "Create key"}
       </Button>
       <FormMessage {message} />
     </div>
@@ -175,7 +173,7 @@
 </div>
 
 <style>
-  .tokens {
+  .keys {
     display: flex;
     flex-direction: column;
     gap: 1rem;
@@ -203,7 +201,7 @@
     font-weight: 600;
   }
 
-  .reveal-token {
+  .reveal-key {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -221,7 +219,7 @@
     }
   }
 
-  .token-list {
+  .key-list {
     display: flex;
     flex-direction: column;
     margin: 0;
@@ -229,7 +227,7 @@
     list-style: none;
   }
 
-  .token-row {
+  .key-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 0.25rem 1rem;
@@ -243,33 +241,28 @@
     }
   }
 
-  .token-info {
+  .key-info {
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
 
-  .token-name {
+  .key-name {
     font-weight: 500;
   }
 
-  .token-meta {
+  .key-meta {
     color: var(--colour-text-secondary);
     font-size: 0.8125rem;
   }
 
-  .expiry {
+  .access {
     color: var(--colour-muted);
     font-size: 0.8125rem;
     white-space: nowrap;
 
-    &[data-tone="soon"] {
-      color: var(--colour-warning);
-      font-weight: 600;
-    }
-
-    &[data-tone="expired"] {
-      color: var(--colour-error);
+    &[data-access="edit"] {
+      color: var(--colour-text);
       font-weight: 600;
     }
   }
@@ -308,10 +301,10 @@
   }
 
   @media (max-width: 40rem) {
-    .token-row {
+    .key-row {
       grid-template-columns: minmax(0, 1fr) auto;
 
-      & .expiry {
+      & .access {
         grid-row: 2;
       }
     }

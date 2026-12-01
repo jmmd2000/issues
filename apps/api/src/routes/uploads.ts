@@ -21,7 +21,7 @@ export const uploads = new Hono().get("/uploads/:storageKey", optionalAuth, asyn
   const role = c.get("role");
   if (!access.isPublic) {
     if (!role) throw new HTTPException(404, { message: "Attachment not found." });
-    const isAccessible = role.isService || access.projectIDs.some(projectID => role.memberships.has(projectID));
+    const isAccessible = access.projectIDs.some(projectID => role.memberships.has(projectID));
     if (!isAccessible) throw new HTTPException(404, { message: "Attachment not found." });
   }
 

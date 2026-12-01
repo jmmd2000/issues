@@ -14,14 +14,11 @@ const LOCKED_VISIBLE_FIELDS: readonly string[] = ["statusID", "priority", "assig
 
 /**
  * Builds a condition that leaves out link and "cloned from" entries when the
- * other ticket is one the viewer cannot see. Every other entry passes, and
- * service users see everything.
+ * other ticket is one the viewer cannot see. Every other entry passes.
  * @param activity The activity columns, as a relational query passes them to `where`
  * @param role The viewer's role, or `undefined` for an anonymous viewer
  */
 function partnerVisibleCondition(activity: Pick<typeof ticketActivity, "action" | "oldValue" | "newValue">, role: Role | undefined): SQL | undefined {
-  if (role?.isService) return undefined;
-
   const partnerID = sql`(case when ${activity.action} = 'cloned_from' then ${activity.newValue}->>'id' else coalesce(${activity.newValue}, ${activity.oldValue})->>'ticketID' end)::uuid`;
   const visiblePartner = db
     .select({ id: tickets.id })
@@ -359,7 +356,7 @@ export class ActivityService {
    * @returns Activity rows newest-first with user and ticket joins
    */
   static async listForProject(projectID: string, limit = 50, role: Role | undefined) {
-    const memberOrService = role?.isService || !!role?.memberships.has(projectID);
+    const isMember = !!role?.memberships.has(projectID);
     return db.query.ticketActivity.findMany({
       where: activity =>
         and(
@@ -368,7 +365,7 @@ export class ActivityService {
             db
               .select({ id: tickets.id })
               .from(tickets)
-              .where(and(eq(tickets.id, activity.ticketID), isNull(tickets.deletedAt), memberOrService ? undefined : eq(tickets.visibility, "public")))
+              .where(and(eq(tickets.id, activity.ticketID), isNull(tickets.deletedAt), isMember ? undefined : eq(tickets.visibility, "public")))
           ),
           partnerVisibleCondition(activity, role)
         ),
@@ -422,7 +419,7 @@ export class ActivityService {
     });
 
     return rows.map(({ ticket, ...rest }) => {
-      const hasFullAccess = role?.isService || role?.memberships.has(ticket.project.id);
+      const hasFullAccess = role?.memberships.has(ticket.project.id);
       const isLocked = ticket.project.visibility === "private" && !hasFullAccess;
       const event = {
         ...rest,

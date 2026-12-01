@@ -1,12 +1,11 @@
 <script lang="ts">
   import "$lib/styles/form.css";
   import type { PageProps } from "./$types";
-  import type { ApiToken } from "@issues/api";
+  import type { ApiKey, KeyAccess } from "@issues/api";
   import { client } from "$lib/api/client";
-  import ApiTokensForm from "$lib/components/forms/ApiTokensForm.svelte";
   import AvatarForm from "$lib/components/forms/AvatarForm.svelte";
+  import KeysForm from "$lib/components/forms/KeysForm.svelte";
   import PasswordForm from "$lib/components/forms/PasswordForm.svelte";
-  import ServiceUsersForm from "$lib/components/forms/ServiceUsersForm.svelte";
   import BuildInfo from "$lib/components/settings/BuildInfo.svelte";
   import SettingsNav from "$lib/components/settings/SettingsNav.svelte";
   import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
@@ -17,23 +16,22 @@
   const sections = $derived([
     { id: "profile", label: "Profile" },
     { id: "security", label: "Security" },
-    { id: "tokens", label: "API tokens" },
-    ...(data.canManageServiceUsers ? [{ id: "service-users", label: "Service users" }] : []),
+    { id: "keys", label: "Keys" },
     { id: "about", label: "About" },
   ]);
 
-  async function createOwnToken(name: string, expiresInDays: number) {
-    const res = await client.api.auth.tokens.$post({ json: { name, expiresInDays } });
+  async function createKey(name: string, access: KeyAccess) {
+    const res = await client.api.keys.$post({ json: { name, access } });
     if (!res.ok) {
       const body = (await res.json()) as { message?: string; fieldErrors?: Record<string, string> };
       return { ok: false as const, message: body.message, fieldErrors: body.fieldErrors };
     }
-    const body = (await res.json()) as { token: string; apiToken: ApiToken };
-    return { ok: true as const, token: body.token, apiToken: body.apiToken };
+    const body = (await res.json()) as { key: string; apiKey: ApiKey };
+    return { ok: true as const, key: body.key, apiKey: body.apiKey };
   }
 
-  async function revokeOwnToken(id: string) {
-    const res = await client.api.auth.tokens[":id"].$delete({ param: { id } });
+  async function revokeKey(id: string) {
+    const res = await client.api.keys[":id"].$delete({ param: { id } });
     if (!res.ok) {
       const body = (await res.json()) as { message?: string };
       return { ok: false as const, message: body.message };
@@ -70,19 +68,11 @@
       </SettingsRow>
     </SettingsSection>
 
-    <SettingsSection id="tokens" title="API tokens" lede="Long-lived bearer tokens for programmatic access, such as the MCP server.">
+    <SettingsSection id="keys" title="Keys" lede="Keys let an AI assistant use your tickets through /mcp. A key acts as you. Read keys can only read.">
       <SettingsRow stacked>
-        <ApiTokensForm tokens={data.apiTokens} onCreate={createOwnToken} onRevoke={revokeOwnToken} />
+        <KeysForm keys={data.apiKeys} onCreate={createKey} onRevoke={revokeKey} />
       </SettingsRow>
     </SettingsSection>
-
-    {#if data.canManageServiceUsers}
-      <SettingsSection id="service-users" title="Service users" lede="Bot accounts that show up as the reporter on tickets and comments. Each service user has its own tokens.">
-        <SettingsRow stacked>
-          <ServiceUsersForm serviceUsers={data.serviceUsers} />
-        </SettingsRow>
-      </SettingsSection>
-    {/if}
 
     <SettingsSection id="about" title="About" lede="The version of the site and the commits the web app and the API were built from.">
       <SettingsRow stacked>

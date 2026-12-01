@@ -1,9 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import argon2 from "argon2";
 import { eq, inArray, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { db } from "../db";
-import { apiTokens, labels, projectMembers, statuses, tickets, users } from "../db/schema";
+import { apiKeys, labels, projectMembers, statuses, tickets, users } from "../db/schema";
 import { wipeDatabase } from "../db/wipe";
 import { loadRole } from "../lib/access";
 import { LINK_TYPES } from "../lib/constants";
@@ -18,10 +18,9 @@ import { TicketCreation } from "../services/tickets/creation";
 
 const DEV_USER = { name: "James", email: "james@test.com", password: "password123" };
 
-const DEV_SERVICE_USER = { name: "Dev Bot", email: "dev-bot@service.local" };
-// Fixed dev-only token so MCP can be tested without going through the UI
-const DEV_SERVICE_TOKEN = "d".repeat(64);
-const DEV_SERVICE_TOKEN_NAME = "dev seed token";
+// A fixed dev-only key, so MCP can be tested without going through the UI
+const DEV_KEY = `issues_${"d".repeat(64)}`;
+const DEV_KEY_NAME = "Dev assistant";
 
 const EXTRA_USERS = [
   { name: "John Smith", email: "john@test.com" },
@@ -359,17 +358,11 @@ async function seed() {
   const extraInsertRows = EXTRA_USERS.map(user => ({ name: user.name, email: user.email, passwordHash }));
   const extraUserIDs = (await db.insert(users).values(extraInsertRows).returning({ id: users.id })).map(row => row.id);
 
-  const servicePasswordHash = await argon2.hash(randomBytes(48).toString("hex"));
-  const [{ id: serviceUserID }] = await db
-    .insert(users)
-    .values({ name: DEV_SERVICE_USER.name, email: DEV_SERVICE_USER.email, passwordHash: servicePasswordHash, isService: true })
-    .returning({ id: users.id });
-  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 365);
-  await db.insert(apiTokens).values({
-    userID: serviceUserID,
-    name: DEV_SERVICE_TOKEN_NAME,
-    tokenHash: createHash("sha256").update(DEV_SERVICE_TOKEN).digest("hex"),
-    expiresAt,
+  await db.insert(apiKeys).values({
+    userID: ownerID,
+    name: DEV_KEY_NAME,
+    access: "edit",
+    keyHash: createHash("sha256").update(DEV_KEY).digest("hex"),
   });
 
   let ticketCount = 0;
@@ -389,10 +382,10 @@ async function seed() {
     linkCount += await seedLinksForProject(project.key, ownerID, projectTickets);
   }
 
-  const totalUsers = 1 + EXTRA_USERS.length + 1;
+  const totalUsers = 1 + EXTRA_USERS.length;
   console.log(`Seeded ${totalUsers} users, ${DEV_PROJECTS.length} projects, ${ticketCount} tickets, ${linkCount} links.`);
   console.log(`Login: ${DEV_USER.email} / ${DEV_USER.password} (all extra users share the same password)`);
-  console.log(`MCP token (${DEV_SERVICE_USER.name}): ${DEV_SERVICE_TOKEN}`);
+  console.log(`MCP key (${DEV_KEY_NAME}, read and edit): ${DEV_KEY}`);
 }
 
 seed()

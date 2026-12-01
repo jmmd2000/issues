@@ -120,6 +120,20 @@
       "when": 1796160970742,
       "tag": "0016_sync_completed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796162344871,
+      "tag": "0017_api_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796162345484,
+      "tag": "0018_drop_api_tokens",
+      "breakpoints": true
     }
   ]
 }

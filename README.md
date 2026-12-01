@@ -88,8 +88,8 @@ The integration tests run in parallel. Each worker gets its own copy of `issues_
 
 The API serves MCP at `/mcp`, so an AI assistant can work with your tickets. There is nothing to build or install.
 
-1. Create a service user and a token on the settings page. Tokens can only be created from a signed-in session, so a leaked token can't make more.
-2. Add the server to your assistant's MCP config. It uses the streamable HTTP transport, with the token as a bearer header:
+1. Create a key in the Keys section of the settings page. A key acts as you. Choose read, or read and edit. Read is the default, and a read key is refused on every tool that writes.
+2. Add the server to your assistant's MCP config. It uses the streamable HTTP transport, with the key as a bearer header:
 
    ```json
    {
@@ -97,7 +97,7 @@ The API serves MCP at `/mcp`, so an AI assistant can work with your tickets. The
        "issues": {
          "type": "http",
          "url": "https://issues.example.com/mcp",
-         "headers": { "Authorization": "Bearer <your token>" }
+         "headers": { "Authorization": "Bearer <your key>" }
        }
      }
    }
@@ -106,6 +106,10 @@ The API serves MCP at `/mcp`, so an AI assistant can work with your tickets. The
    For a local API, the URL is `http://localhost:4000/mcp`.
 
 Each tool says whether it only reads or can delete, so an assistant can run reads without asking and check with you before a delete.
+
+Keys work only on `/mcp`. Every other route needs a signed-in session. Each key can make 120 tool calls a minute.
+
+The dev seed makes a read and edit key, `issues_` followed by 64 `d` characters, and prints it.
 
 ## Deployment
 

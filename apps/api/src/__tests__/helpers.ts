@@ -3,7 +3,7 @@ import { db } from "../db";
 import app from "../index";
 import argon2 from "argon2";
 import { eq, sql } from "drizzle-orm";
-import { apiTokens, projectMembers, projects, sessions, statuses, users } from "../db/schema";
+import { apiKeys, projectMembers, projects, sessions, statuses, users } from "../db/schema";
 import { getEnv } from "../lib/env";
 import { assertTestDatabase } from "./setup/assertTestDatabase";
 
@@ -85,7 +85,7 @@ export async function createTicketInProject(cookies: string, projectKey: string,
  * - `PUB-2`: a private ticket in a public project
  * @param ownerCookies the cookies of the user who owns every project
  * @param sourceProjectID the project the links start from
- * @returns the viewer's cookies and the private project's ID
+ * @returns the viewer's cookies, the viewer's user ID and the private project's ID
  */
 export async function createLinkTargets(ownerCookies: string, sourceProjectID: string) {
   const { user: viewer, cookies: viewerCookies } = await createExtraUser("Viewer", "viewer@test.com");
@@ -97,7 +97,7 @@ export async function createLinkTargets(ownerCookies: string, sourceProjectID: s
   await createTicketInProject(ownerCookies, "PUB", "Visible public ticket");
   await createTicketInProject(ownerCookies, "PUB", "Hidden in a public project", "private");
 
-  return { viewerCookies, privateProjectID: privateProject.id };
+  return { viewerCookies, viewerUserID: viewer.id, privateProjectID: privateProject.id };
 }
 
 /**
@@ -151,8 +151,9 @@ export async function resetDatabase() {
 }
 
 /**
- * Test helper to create a service (bot) user directly via the DB.
- * Service users have no usable login; they are reached only through API tokens.
+ * Test helper to create a user row left over from the removed service users feature. The row
+ * has `isService` set and no usable login. Tests use it to check that such users stay out of
+ * member views.
  * @returns the user record
  */
 export async function createServiceUser(name = "Claude", email = `${name.toLowerCase()}-${Date.now()}@service.local`) {
@@ -162,17 +163,17 @@ export async function createServiceUser(name = "Claude", email = `${name.toLower
 }
 
 /**
- * Test helper to create an API token directly in the DB, bypassing the route layer.
- * Mirrors TokenService.createToken so tests can seed valid, expired, or otherwise
- * edge-case tokens without going through HTTP.
- * @returns The raw bearer token and the persisted record
+ * Test helper to create a key directly in the DB, bypassing the route layer. Mirrors
+ * KeyService.createKey so tests can seed keys without going through HTTP. Defaults to edit
+ * access so the write tools can be tested with it.
+ * @returns The raw key and the persisted record
  */
-export async function createTokenForUser(userID: string, opts: { name?: string; expiresAt?: Date } = {}) {
-  const { name = "Test Token", expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 90) } = opts;
-  const token = randomBytes(32).toString("hex");
-  const tokenHash = createHash("sha256").update(token).digest("hex");
-  const [record] = await db.insert(apiTokens).values({ userID, name, tokenHash, expiresAt }).returning();
-  return { token, record };
+export async function createKeyForUser(userID: string, options: { name?: string; access?: "read" | "edit" } = {}) {
+  const { name = "Test Key", access = "edit" } = options;
+  const key = `issues_${randomBytes(32).toString("hex")}`;
+  const keyHash = createHash("sha256").update(key).digest("hex");
+  const [record] = await db.insert(apiKeys).values({ userID, name, access, keyHash }).returning();
+  return { key, record };
 }
 
 export interface ToolCallResult {

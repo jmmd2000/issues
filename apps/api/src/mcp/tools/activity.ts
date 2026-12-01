@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ACTIVITY_LIMIT_MAX, McpService } from "../../services/mcpService";
 import type { McpCaller } from "../caller";
 import { projectKey, READ_ONLY, ticketRef } from "../inputs";
-import { respond } from "../respond";
+import { runTool } from "../respond";
 
 /** Registers the activity tools. */
 export function registerActivityTools(server: McpServer, caller: McpCaller) {
@@ -17,7 +17,7 @@ export function registerActivityTools(server: McpServer, caller: McpCaller) {
       },
       annotations: READ_ONLY,
     },
-    ({ project, limit }) => respond("get_activity", () => McpService.getActivity(caller.role, project, limit))
+    ({ project, limit }) => runTool(caller, "get_activity", READ_ONLY, () => McpService.getActivity(caller.role, project, limit))
   );
 
   server.registerTool(
@@ -27,6 +27,6 @@ export function registerActivityTools(server: McpServer, caller: McpCaller) {
       inputSchema: { ref: ticketRef.describe("Ticket ref, e.g. 'DASH-12'.") },
       annotations: READ_ONLY,
     },
-    ({ ref }) => respond("get_ticket_activity", () => McpService.getTicketActivity(caller.role, ref))
+    ({ ref }) => runTool(caller, "get_ticket_activity", READ_ONLY, () => McpService.getTicketActivity(caller.role, ref))
   );
 }

@@ -69,7 +69,6 @@ export function titleSearchCondition(titleSearch?: string): SQL | undefined {
 }
 
 export function visibilityCondition(role: Role | undefined, projectID: string): SQL | undefined {
-  if (role?.isService) return undefined;
   if (role?.memberships.has(projectID)) return undefined;
   return eq(tickets.visibility, "public");
 }
