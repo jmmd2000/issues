@@ -117,7 +117,7 @@ describe("POST /api/mcp/tickets", () => {
     expect(body.ticket.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("uses the project's first status when statusSlug is omitted", async () => {
+  it("uses the project's first backlog status when statusSlug is omitted", async () => {
     const res = await app.request("/api/mcp/tickets", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookies },
@@ -126,6 +126,43 @@ describe("POST /api/mcp/tickets", () => {
 
     const body = await res.json();
     expect(body.ticket.status).toBe("Backlog");
+  });
+
+  it("uses the first backlog status when other categories have lower positions", async () => {
+    await db
+      .update(statuses)
+      .set({ position: 1 })
+      .where(eq(statuses.id, (await statusBySlug("done")).id));
+    await db
+      .update(statuses)
+      .set({ position: 5 })
+      .where(eq(statuses.id, (await statusBySlug("todo")).id));
+
+    const res = await app.request("/api/mcp/tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookies },
+      body: JSON.stringify({ project: "TEST", title: "Quick capture" }),
+    });
+
+    const body = await res.json();
+    expect(body.ticket.status).toBe("Todo");
+  });
+
+  it("returns 400 when statusSlug is omitted and the project has no backlog status", async () => {
+    for (const slug of ["backlog", "todo"]) {
+      await db
+        .update(statuses)
+        .set({ category: "active" })
+        .where(eq(statuses.id, (await statusBySlug(slug)).id));
+    }
+
+    const res = await app.request("/api/mcp/tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookies },
+      body: JSON.stringify({ project: "TEST", title: "Quick capture" }),
+    });
+
+    expect(res.status).toBe(400);
   });
 
   it("returns 400 for an unknown status slug", async () => {
