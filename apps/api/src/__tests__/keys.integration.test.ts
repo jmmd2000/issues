@@ -24,6 +24,7 @@ const writeToolArgs: Record<string, Record<string, unknown>> = {
   add_comment: { ref: "TEST-1", body: "x" },
   update_comment: { id: NIL_UUID, body: "x" },
   delete_comment: { id: NIL_UUID },
+  create_project: { key: "NEW", name: "x", description: "", visibility: "private" },
 };
 
 function bearer(key: string) {

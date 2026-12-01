@@ -1,7 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { createProjectSchema } from "../../lib/projectInput";
 import { McpService } from "../../services/mcpService";
 import type { McpCaller } from "../caller";
-import { projectKey, READ_ONLY } from "../inputs";
+import { projectKey, READ_ONLY, WRITES } from "../inputs";
 import { runTool } from "../respond";
 
 const keyInput = { key: projectKey.describe("Project key, e.g. 'DASH'.") };
@@ -25,6 +26,17 @@ export function registerProjectTools(server: McpServer, caller: McpCaller) {
       annotations: READ_ONLY,
     },
     ({ key }) => runTool(caller, "get_project", READ_ONLY, () => McpService.getProject(caller.role, key))
+  );
+
+  server.registerTool(
+    "create_project",
+    {
+      description:
+        "Create a project, with the same fields and rules as the new project form. It gets the default statuses and labels, and you become its owner. Key: 2 to 6 letters, not already in use. Use letters only, so ticket refs like KEY-1 work with these tools. Name: up to 25 characters. Returns the new key and name.",
+      inputSchema: createProjectSchema.shape,
+      annotations: WRITES,
+    },
+    input => runTool(caller, "create_project", WRITES, () => McpService.createProject(caller.role, caller.userID, input))
   );
 
   server.registerTool(

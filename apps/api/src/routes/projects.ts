@@ -1,32 +1,11 @@
 import { z } from "zod";
 import { Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
 import { zValidator } from "@hono/zod-validator";
+import { createProjectSchema, projectBaseSchema, projectKeySchema } from "../lib/projectInput";
 import { validationHook } from "../lib/validation";
 import { ProjectService } from "../services/projectService";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireProjectAccess, requireProjectRead } from "../middleware/projectAccess";
-
-const projectKeySchema = z
-  .string()
-  .min(2)
-  .max(6)
-  .transform(v => v.toUpperCase());
-
-const projectBaseSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(25),
-  description: z.string(),
-  visibility: z.enum(["public", "private"]),
-});
-
-const createProjectSchema = projectBaseSchema
-  .extend({
-    key: projectKeySchema,
-    repo: z.url().nullable().default(null),
-    stack: z.array(z.string()).default([]),
-    showOnHomePage: z.boolean().default(false),
-  })
-  .strict();
 
 const patchProjectSchema = projectBaseSchema
   .extend({
@@ -44,13 +23,7 @@ export const projectKeyParamSchema = z.object({
 export const projects = new Hono()
   .post("/api/projects/create", requireAuth, zValidator("json", createProjectSchema, validationHook), async c => {
     const data = c.req.valid("json");
-    const userID = c.get("userID");
-
-    const clash = await ProjectService.findKeyClash(data.key, c.get("role"));
-    if (clash) throw new HTTPException(409, { message: clash.name ? `${data.key} is already used by ${clash.name}.` : `${data.key} is already in use.` });
-
-    const project = await ProjectService.createProject({ ...data, ownerID: userID });
-
+    const project = await ProjectService.createProjectUnlessKeyTaken(data, c.get("userID"), c.get("role"));
     return c.json({ project }, 201);
   })
   .get("/api/projects", optionalAuth, async c => {

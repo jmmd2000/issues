@@ -565,6 +565,31 @@ describe("get_activity", () => {
   });
 });
 
+describe("create_project", () => {
+  beforeEach(setupProject);
+
+  it("creates a project owned by the caller, with the default statuses and labels", async () => {
+    const body = await callToolForJSON("create_project", { key: "plan", name: "Plans", description: "", visibility: "private" }, bearerHeaders);
+    expect(body.project).toEqual({ key: "PLAN", name: "Plans" });
+
+    const detail = await callToolForJSON("get_project", { key: "PLAN" }, bearerHeaders);
+    expect(detail.project.members).toEqual([expect.objectContaining({ name: "Test User", role: "owner" })]);
+    expect(detail.project.statuses.map((status: { slug: string }) => status.slug)).toContain("backlog");
+    expect(detail.project.labels.map((label: { name: string }) => label.name)).toContain("Epic");
+  });
+
+  it("refuses a key that is already in use", async () => {
+    const result = await callTool("create_project", { key: "TEST", name: "Again", description: "", visibility: "public" }, bearerHeaders);
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/already/i);
+  });
+
+  it("refuses a name longer than the form allows", async () => {
+    const result = await callTool("create_project", { key: "LONG", name: "x".repeat(26), description: "", visibility: "public" }, bearerHeaders);
+    expect(result.isError).toBe(true);
+  });
+});
+
 describe("get_project", () => {
   beforeEach(setupProject);
 
