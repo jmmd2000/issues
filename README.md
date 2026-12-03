@@ -107,7 +107,13 @@ The API serves MCP at `/mcp`, so an AI assistant can work with your tickets. The
 
 Each tool says whether it only reads or can delete, so an assistant can run reads without asking and check with you before a delete.
 
-Keys work only on `/mcp`. Every other route needs a signed-in session. Each key can make 120 tool calls a minute.
+Keys work on `/mcp` and on three read routes, so a program such as a dashboard can read a board without MCP. Send the key as a bearer header:
+
+- `GET /api/projects/with-counts`: the project list with open ticket counts
+- `GET /api/projects/:key/statuses`: a project's statuses
+- `GET /api/projects/:key/tickets`: a project's ticket list
+
+A read key and a read and edit key work the same on these routes. Every other route refuses a key, and only `/mcp` lets a key write. Each key can make 120 tool calls a minute. The read routes don't count towards that limit.
 
 History shows which changes came through a key, such as "James via Laptop". A project can be hidden from keys in its settings. If an assistant makes a mess, Undo writes in the Keys section rolls back its changes since a time, and leaves anything you changed yourself afterwards alone.
 

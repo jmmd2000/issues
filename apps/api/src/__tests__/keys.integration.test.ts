@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import app from "../index";
 import { db } from "../db";
-import { apiKeys } from "../db/schema";
+import { apiKeys, sessions } from "../db/schema";
 import { resetToolRateLimit } from "../mcp/rateLimit";
-import { callTool, callToolForJSON, createAuthenticatedUser, createExtraUser, createKeyForUser, createProject, resetDatabase } from "./helpers";
+import { callTool, callToolForJSON, createAuthenticatedUser, createExtraUser, createKeyForUser, createProject, createTicketInProject, resetDatabase } from "./helpers";
 
 const RAW_KEY_PATTERN = /^issues_[a-f0-9]{64}$/;
 const UNKNOWN_KEY = `issues_${"0".repeat(64)}`;
@@ -270,7 +270,7 @@ describe("DELETE /api/keys/:id", () => {
   });
 });
 
-describe("keys only work on /mcp", () => {
+describe("where keys work", () => {
   let cookies: string;
   let userID: string;
 
@@ -319,6 +319,26 @@ describe("keys only work on /mcp", () => {
     expect(res.status).toBe(401);
   });
 
+  it("refuses a valid key on a route that writes", async () => {
+    await createProject(cookies);
+    const { key } = await createKeyForUser(userID);
+
+    const res = await app.request("/api/projects/TEST/tickets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...bearer(key) },
+      body: JSON.stringify({ title: "From a key" }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses a valid key on a read route that is open to anonymous visitors", async () => {
+    await createProject(cookies, { visibility: "public" });
+    const { key } = await createKeyForUser(userID);
+
+    const res = await app.request("/api/projects/TEST/tickets/board", { headers: bearer(key) });
+    expect(res.status).toBe(401);
+  });
+
   it("updates lastUsedAt on a successful /mcp call", async () => {
     const { key, record } = await createKeyForUser(userID);
     expect(record.lastUsedAt).toBeNull();
@@ -327,6 +347,75 @@ describe("keys only work on /mcp", () => {
 
     const [row] = await db.select().from(apiKeys).where(eq(apiKeys.id, record.id));
     expect(row.lastUsedAt).not.toBeNull();
+  });
+});
+
+describe("key reads over the API", () => {
+  const readRoutes = ["/api/projects/with-counts", "/api/projects/TEST/statuses", "/api/projects/TEST/tickets"];
+  let cookies: string;
+  let userID: string;
+
+  beforeEach(async () => {
+    await resetDatabase();
+    const auth = await createAuthenticatedUser();
+    cookies = auth.cookies;
+    userID = auth.user.id;
+    await createProject(cookies, { visibility: "public" });
+    await createTicketInProject(cookies, "TEST", "Private ticket", "private");
+  });
+
+  it.each(["read", "edit"] as const)("lets a %s key read the project list, statuses and ticket list as its owner", async access => {
+    const { key } = await createKeyForUser(userID, { access });
+
+    const projectsRes = await app.request("/api/projects/with-counts", { headers: bearer(key) });
+    expect(projectsRes.status).toBe(200);
+    const projectsBody = await projectsRes.json();
+    expect(projectsBody.projects).toMatchObject([{ key: "TEST", openCount: 1 }]);
+
+    const statusesRes = await app.request("/api/projects/TEST/statuses", { headers: bearer(key) });
+    expect(statusesRes.status).toBe(200);
+    const statusesBody = await statusesRes.json();
+    expect(statusesBody.statuses.length).toBeGreaterThan(0);
+
+    const ticketsRes = await app.request("/api/projects/TEST/tickets", { headers: bearer(key) });
+    expect(ticketsRes.status).toBe(200);
+    const ticketsBody = await ticketsRes.json();
+    expect(ticketsBody.tickets.map((ticket: { title: string }) => ticket.title)).toEqual(["Private ticket"]);
+  });
+
+  it.each([
+    ["a malformed key", "Bearer issues_too-short"],
+    ["an unknown key", `Bearer ${UNKNOWN_KEY}`],
+    ["an empty bearer", "Bearer "],
+    ["a header that is not a bearer", "Basic dXNlcjpwYXNz"],
+  ])("refuses %s on every read route instead of treating it as anonymous", async (_label, authorization) => {
+    for (const route of readRoutes) {
+      const res = await app.request(route, { headers: { Authorization: authorization } });
+      expect(res.status, route).toBe(401);
+    }
+  });
+
+  it("refuses a revoked key on every read route", async () => {
+    const { key, record } = await createKeyForUser(userID);
+    await app.request(`/api/keys/${record.id}`, { method: "DELETE", headers: { Cookie: cookies } });
+
+    for (const route of readRoutes) {
+      const res = await app.request(route, { headers: bearer(key) });
+      expect(res.status, route).toBe(401);
+    }
+  });
+
+  it("refuses an expired session even when a valid key comes with it", async () => {
+    const { key } = await createKeyForUser(userID);
+    await db
+      .update(sessions)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(sessions.userID, userID));
+
+    for (const route of readRoutes) {
+      const res = await app.request(route, { headers: { Cookie: cookies, ...bearer(key) } });
+      expect(res.status, route).toBe(401);
+    }
   });
 });
 

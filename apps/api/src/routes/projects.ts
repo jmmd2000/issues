@@ -4,7 +4,7 @@ import { zValidator } from "@hono/zod-validator";
 import { createProjectSchema, projectBaseSchema, projectKeySchema } from "../lib/projectInput";
 import { validationHook } from "../lib/validation";
 import { ProjectService } from "../services/projectService";
-import { optionalAuth, requireAuth } from "../middleware/auth";
+import { optionalAuth, requireAuth, requireSessionOrKey } from "../middleware/auth";
 import { requireProjectAccess, requireProjectRead } from "../middleware/projectAccess";
 
 const patchProjectSchema = projectBaseSchema
@@ -32,7 +32,7 @@ export const projects = new Hono()
 
     return c.json({ projects }, 200);
   })
-  .get("/api/projects/with-counts", requireAuth, async c => {
+  .get("/api/projects/with-counts", requireSessionOrKey, async c => {
     const projects = await ProjectService.getAllProjectsWithCounts(c.get("role"));
 
     return c.json({ projects }, 200);
