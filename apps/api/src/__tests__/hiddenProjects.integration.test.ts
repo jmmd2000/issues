@@ -62,6 +62,27 @@ describe("projects hidden from keys", () => {
     expect(result.isError).toBe(true);
   });
 
+  it("leaves the project out of the project list a key reads over the API", async () => {
+    const res = await app.request("/api/projects/with-counts", { headers: keyHeaders });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.projects.map((project: { key: string }) => project.key)).toEqual(["SEEN"]);
+  });
+
+  it("answers a key reading its statuses the same way as a missing project", async () => {
+    const hidden = await app.request("/api/projects/HIDE/statuses", { headers: keyHeaders });
+    const missing = await app.request("/api/projects/NOPE/statuses", { headers: keyHeaders });
+    expect(hidden.status).toBe(404);
+    expect(missing.status).toBe(404);
+  });
+
+  it("answers a key reading its tickets the same way as a missing project", async () => {
+    const hidden = await app.request("/api/projects/HIDE/tickets", { headers: keyHeaders });
+    const missing = await app.request("/api/projects/NOPE/tickets", { headers: keyHeaders });
+    expect(hidden.status).toBe(404);
+    expect(missing.status).toBe(404);
+  });
+
   it("still shows the project in the web app", async () => {
     const res = await app.request("/api/projects/HIDE", { headers: { Cookie: cookies } });
     expect(res.status).toBe(200);
