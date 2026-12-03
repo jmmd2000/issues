@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { LabelService } from "./labelService";
 import { StatusService } from "./statusService";
 import { canView, listedPrivateWhere, type Role } from "../lib/access";
@@ -138,7 +138,8 @@ export class ProjectService {
    * viewer who is not a member gets only the home page details of those, marked
    * `isLocked`, and their open count covers every ticket as a number only.
    * Each project row has a `lastActivityAt`, the latest update of a ticket the
-   * viewer can see. A locked project has none.
+   * viewer can see. A locked project has none. A request made with a key never
+   * gets a project hidden from keys.
    * @param role The current user's resolved role
    * @returns Project rows with `openCount` and `lastActivityAt` columns, or locked home page details, in home page order
    */
@@ -169,6 +170,7 @@ export class ProjectService {
     const visibleProjects = memberProjects.length
       ? or(eq(projects.visibility, "public"), inArray(projects.id, memberProjects), listedPrivateWhere)
       : or(eq(projects.visibility, "public"), listedPrivateWhere);
+    const visibleUnhiddenProjects = role.hiddenProjectIDs.length ? and(visibleProjects, notInArray(projects.id, role.hiddenProjectIDs)) : visibleProjects;
     const rows = await db
       .select({
         ...projectColumns,
@@ -178,7 +180,7 @@ export class ProjectService {
       .from(projects)
       .leftJoin(tickets, eq(tickets.projectID, projects.id))
       .leftJoin(statuses, eq(statuses.id, tickets.statusID))
-      .where(requireCondition(visibleProjects))
+      .where(requireCondition(visibleUnhiddenProjects))
       .groupBy(projects.id)
       .orderBy(...homePageOrder);
 

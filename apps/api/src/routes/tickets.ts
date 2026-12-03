@@ -5,7 +5,7 @@ import { TICKET_REF_LOOKUP_MAX, TICKET_REF_REGEX } from "@issues/shared";
 import { PRIORITIES, VISIBILITIES } from "../lib/constants";
 import { validationHook } from "../lib/validation";
 import { HTTPException } from "hono/http-exception";
-import { optionalAuth, requireAuth } from "../middleware/auth";
+import { optionalAuth, optionalSessionOrKey, requireAuth } from "../middleware/auth";
 import { requireProjectAccess, requireProjectRead } from "../middleware/projectAccess";
 import { canView } from "../lib/access";
 import { TicketService } from "../services/ticketService";
@@ -121,13 +121,20 @@ export const tickets = new Hono()
     const visibleRefs = await TicketRefs.findVisible(refs, c.get("role"));
     return c.json({ refs: visibleRefs }, 200);
   })
-  .get("/api/projects/:key/tickets", optionalAuth, zValidator("param", projectKeyParamSchema, validationHook), zValidator("query", listQuerySchema, validationHook), requireProjectRead, async c => {
-    const project = c.get("project");
-    const query = c.req.valid("query");
+  .get(
+    "/api/projects/:key/tickets",
+    optionalSessionOrKey,
+    zValidator("param", projectKeyParamSchema, validationHook),
+    zValidator("query", listQuerySchema, validationHook),
+    requireProjectRead,
+    async c => {
+      const project = c.get("project");
+      const query = c.req.valid("query");
 
-    const result = await TicketListing.listForProject(project.id, query, c.get("role"));
-    return c.json(result);
-  })
+      const result = await TicketListing.listForProject(project.id, query, c.get("role"));
+      return c.json(result);
+    }
+  )
   .get(
     "/api/projects/:key/tickets/trash",
     requireAuth,

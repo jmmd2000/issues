@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { getCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
@@ -33,7 +34,33 @@ function extractBearer(authHeader: string | undefined) {
 }
 
 /**
- * Requires a valid session cookie. Keys are refused here: they work only on `/mcp`.
+ * Finds who is calling from a session cookie or a key. The session decides when there is a
+ * cookie, so an expired session is refused even with a valid key. Without a cookie, any
+ * `Authorization` header must hold a valid key.
+ * @returns The caller, or null when the request has neither a cookie nor an `Authorization` header
+ * @throws HTTPException 401 when the session has expired or the key is malformed, unknown or revoked
+ */
+async function findSessionOrKeyCaller(c: Context): Promise<{ userID: string; role: Role } | null> {
+  const sessionID = getCookie(c, "session_id");
+  if (sessionID) {
+    const session = await findValidSession(sessionID);
+    if (!session) throw new HTTPException(401, { message: "Session expired." });
+    return { userID: session.userID, role: await loadRole(session.userID) };
+  }
+
+  const authHeader = c.req.header("authorization");
+  if (authHeader === undefined) return null;
+
+  const raw = extractBearer(authHeader);
+  if (!raw) throw new HTTPException(401, { message: "Send a key as a bearer token." });
+
+  const key = await KeyService.findByRawKey(raw);
+  if (!key) throw new HTTPException(401, { message: "The key is not valid or was revoked." });
+  return { userID: key.userID, role: await loadKeyRole(key.userID) };
+}
+
+/**
+ * Requires a valid session cookie. Keys are refused here.
  * Sets `userID` and `role` on the context.
  */
 export const requireAuth = createMiddleware<Env>(async (c, next) => {
@@ -49,12 +76,15 @@ export const requireAuth = createMiddleware<Env>(async (c, next) => {
 
 /**
  * Resolves the session when there is one, but allows anonymous access.
- * An invalid session cookie is refused with 401. Keys are ignored, so a request with
- * only a key is anonymous.
+ * An invalid session cookie is refused with 401. Without a cookie, a request that sends
+ * an `Authorization` header is refused with 401, so a key never reads as an anonymous visitor.
  */
 export const optionalAuth = createMiddleware<OptionalEnv>(async (c, next) => {
   const sessionID = getCookie(c, "session_id");
   if (!sessionID) {
+    if (c.req.header("authorization") !== undefined) {
+      throw new HTTPException(401, { message: "Keys are not accepted here." });
+    }
     await next();
     return;
   }
@@ -63,6 +93,32 @@ export const optionalAuth = createMiddleware<OptionalEnv>(async (c, next) => {
   if (!session) throw new HTTPException(401, { message: "Session expired." });
   c.set("userID", session.userID);
   c.set("role", await loadRole(session.userID));
+  await next();
+});
+
+/**
+ * Requires a valid session cookie or a valid key as an `Authorization: Bearer` header.
+ * Only the read routes a dashboard needs use it. Sets `userID` and `role` on the context.
+ * A key reads with its owner's role, without the projects hidden from keys.
+ */
+export const requireSessionOrKey = createMiddleware<Env>(async (c, next) => {
+  const caller = await findSessionOrKeyCaller(c);
+  if (!caller) throw new HTTPException(401, { message: "Not authenticated." });
+  c.set("userID", caller.userID);
+  c.set("role", caller.role);
+  await next();
+});
+
+/**
+ * Like {@link requireSessionOrKey}, but a request with neither a cookie nor an
+ * `Authorization` header goes through as an anonymous visitor.
+ */
+export const optionalSessionOrKey = createMiddleware<OptionalEnv>(async (c, next) => {
+  const caller = await findSessionOrKeyCaller(c);
+  if (caller) {
+    c.set("userID", caller.userID);
+    c.set("role", caller.role);
+  }
   await next();
 });
 

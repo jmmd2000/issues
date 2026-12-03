@@ -6,7 +6,7 @@ import { projectKeyParamSchema } from "./projects";
 import { STATUS_CATEGORIES } from "../lib/constants";
 import { StatusService } from "../services/statusService";
 import { requireProjectAccess } from "../middleware/projectAccess";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, requireSessionOrKey } from "../middleware/auth";
 
 const statusMutationSchema = z
   .object({
@@ -61,7 +61,7 @@ export const statuses = new Hono()
       return c.json({ status }, 201);
     }
   )
-  .get("/api/projects/:key/statuses", requireAuth, zValidator("param", projectKeyParamSchema, validationHook), requireProjectAccess("member"), async c => {
+  .get("/api/projects/:key/statuses", requireSessionOrKey, zValidator("param", projectKeyParamSchema, validationHook), requireProjectAccess("member"), async c => {
     const { id } = c.get("project");
     const projectStatuses = await StatusService.getStatuses(id);
 
