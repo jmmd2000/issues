@@ -15,7 +15,7 @@ beforeEach(async () => {
   await createProject(cookies, { key: "SEEN", name: "Seen", visibility: "public" });
   await createProject(cookies, { key: "HIDE", name: "Hidden", visibility: "public" });
   await callToolForJSON("create_ticket", { project: "SEEN", title: "Visible shared word" }, keyHeaders);
-  await callToolForJSON("create_ticket", { project: "HIDE", title: "Hidden shared word" }, keyHeaders);
+  await callToolForJSON("create_ticket", { project: "HIDE", title: "Hidden shared word", statusSlug: "in-progress" }, keyHeaders);
   await callToolForJSON("add_link", { ref: "SEEN-1", target: "HIDE-1", linkType: "blocks" }, keyHeaders);
 
   const hidden = await updateProject(cookies, "HIDE", { name: "Hidden", visibility: "public", hiddenFromKeys: true });
@@ -67,6 +67,14 @@ describe("projects hidden from keys", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.projects.map((project: { key: string }) => project.key)).toEqual(["SEEN"]);
+  });
+
+  it("leaves its tickets out of the counts and tickets in play a key reads over the API", async () => {
+    const res = await app.request("/api/projects/with-counts", { headers: keyHeaders });
+    const body = await res.json();
+
+    expect(body.projects[0].statusCounts.backlog).toBe(1);
+    expect(JSON.stringify(body)).not.toContain("Hidden shared word");
   });
 
   it("answers a key reading its statuses the same way as a missing project", async () => {

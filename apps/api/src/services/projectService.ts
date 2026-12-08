@@ -2,12 +2,12 @@ import { db } from "../db";
 import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { LabelService } from "./labelService";
 import { StatusService } from "./statusService";
-import { canView, listedPrivateWhere, type Role } from "../lib/access";
+import { canView, listedPrivateWhere, visibilityWhere, type Role } from "../lib/access";
 import type { CreateProjectInput } from "../lib/projectInput";
 import { isUniqueViolation, requireCondition } from "../lib/sql";
 import { projectMembers, projects, safeUserColumns, statuses, tickets, ticketCounters } from "../db/schema";
 import { HTTPException } from "hono/http-exception";
-import type { ActivityLookup, ProjectWithCount, PublicProject } from "../lib/types";
+import type { ActivityLookup, ProjectWithCount, PublicProject, StatusCounts } from "../lib/types";
 
 /** Formats the latest time in an aggregate as an ISO 8601 string in UTC, so every browser can read it. */
 function isoTime(latest: SQL) {
@@ -132,16 +132,17 @@ export class ProjectService {
 
   /**
    * Lists every project the user can see (their own + public projects) along
-   * with each project's count of open tickets. A ticket is open when its
-   * status category is `backlog` or `active` and it has not been soft-deleted.
+   * with each project's ticket counts. A ticket is open when its status
+   * category is `backlog` or `active` and it has not been soft-deleted.
    * Private projects listed on the home page are included for everyone. A
    * viewer who is not a member gets only the home page details of those, marked
    * `isLocked`, and their open count covers every ticket as a number only.
-   * Each project row has a `lastActivityAt`, the latest update of a ticket the
-   * viewer can see. A locked project has none. A request made with a key never
-   * gets a project hidden from keys.
+   * Every other row has a `lastActivityAt`, `statusCounts` and `ticketsInPlay`,
+   * built only from tickets the viewer can see. A ticket is in play when its
+   * status category is `active`. A request made with a key never gets a
+   * project hidden from keys.
    * @param role The current user's resolved role
-   * @returns Project rows with `openCount` and `lastActivityAt` columns, or locked home page details, in home page order
+   * @returns Project rows with their counts and tickets in play, or locked home page details, in home page order
    */
   static async getAllProjectsWithCounts(role: Role): Promise<(ProjectWithCount | PublicProject)[]> {
     const projectColumns = {
@@ -161,33 +162,47 @@ export class ProjectService {
     };
 
     const memberProjects = Array.from(role.memberships.keys());
-    const memberClause = memberProjects.length
-      ? sql`${projects.id} in (${sql.join(
-          memberProjects.map(id => sql`${id}`),
-          sql`, `
-        )})`
-      : sql`false`;
     const visibleProjects = memberProjects.length
       ? or(eq(projects.visibility, "public"), inArray(projects.id, memberProjects), listedPrivateWhere)
       : or(eq(projects.visibility, "public"), listedPrivateWhere);
     const visibleUnhiddenProjects = role.hiddenProjectIDs.length ? and(visibleProjects, notInArray(projects.id, role.hiddenProjectIDs)) : visibleProjects;
-    const rows = await db
-      .select({
-        ...projectColumns,
-        openCount: sql<number>`count(${tickets.id}) filter (where ${statuses.category} in ('backlog', 'active') and ${tickets.deletedAt} is null and (${tickets.visibility} = 'public' or ${memberClause} or ${listedPrivateWhere}))::int`,
-        lastActivityAt: isoTime(sql`max(${tickets.updatedAt}) filter (where ${tickets.deletedAt} is null and (${tickets.visibility} = 'public' or ${memberClause}))`),
-      })
-      .from(projects)
-      .leftJoin(tickets, eq(tickets.projectID, projects.id))
-      .leftJoin(statuses, eq(statuses.id, tickets.statusID))
-      .where(requireCondition(visibleUnhiddenProjects))
-      .groupBy(projects.id)
-      .orderBy(...homePageOrder);
+    const visibleTicket = requireCondition(and(isNull(tickets.deletedAt), visibilityWhere(role)));
+    const countInCategory = (category: keyof StatusCounts) => sql<number>`count(${tickets.id}) filter (where ${statuses.category} = ${category} and ${visibleTicket})::int`;
+
+    const [rows, ticketsInPlay] = await Promise.all([
+      db
+        .select({
+          ...projectColumns,
+          openCount: sql<number>`count(${tickets.id}) filter (where ${statuses.category} in ('backlog', 'active') and ${tickets.deletedAt} is null and (${visibilityWhere(role)} or ${listedPrivateWhere}))::int`,
+          lastActivityAt: isoTime(sql`max(${tickets.updatedAt}) filter (where ${visibleTicket})`),
+          statusCounts: {
+            backlog: countInCategory("backlog"),
+            active: countInCategory("active"),
+            done: countInCategory("done"),
+            cancelled: countInCategory("cancelled"),
+          },
+        })
+        .from(projects)
+        .leftJoin(tickets, eq(tickets.projectID, projects.id))
+        .leftJoin(statuses, eq(statuses.id, tickets.statusID))
+        .where(requireCondition(visibleUnhiddenProjects))
+        .groupBy(projects.id)
+        .orderBy(...homePageOrder),
+      db
+        .select({ projectID: tickets.projectID, number: tickets.number, title: tickets.title, status: { name: statuses.name, category: statuses.category } })
+        .from(tickets)
+        .innerJoin(statuses, eq(statuses.id, tickets.statusID))
+        .innerJoin(projects, eq(projects.id, tickets.projectID))
+        .where(and(eq(statuses.category, "active"), visibleTicket))
+        .orderBy(statuses.position, sql`${tickets.position} COLLATE "C"`),
+    ]);
 
     return rows.map(row => {
       const isLocked = row.visibility === "private" && !role.memberships.has(row.id);
-      if (!isLocked) return { ...row, isLocked: false as const };
-      return { id: row.id, key: row.key, name: row.name, description: row.description, openCount: row.openCount, isLocked: true };
+      if (isLocked) return { id: row.id, key: row.key, name: row.name, description: row.description, openCount: row.openCount, isLocked: true };
+
+      const projectTicketsInPlay = ticketsInPlay.filter(ticket => ticket.projectID === row.id).map(ticket => ({ number: ticket.number, title: ticket.title, status: ticket.status }));
+      return { ...row, isLocked: false as const, ticketsInPlay: projectTicketsInPlay };
     });
   }
 

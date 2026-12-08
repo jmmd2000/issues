@@ -162,6 +162,8 @@ export function makeHomeProject(overrides: Partial<ProjectWithCount> = {}): Proj
     openCount: 0,
     isLocked: false,
     lastActivityAt: null,
+    statusCounts: { backlog: 0, active: 0, done: 0, cancelled: 0 },
+    ticketsInPlay: [],
     ...overrides,
   };
 }

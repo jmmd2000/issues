@@ -43,7 +43,15 @@ export type BuildInfo = {
 
 export type User = Jsonified<UserRow>;
 export type Project = Jsonified<ProjectRow>;
-export type ProjectWithCount = Project & { openCount: number; isLocked: false; lastActivityAt: string | null };
+/** The number of a project's tickets in each status category. */
+export type StatusCounts = Record<Status["category"], number>;
+/** A ticket whose status is in the active category. */
+export interface TicketInPlay {
+  number: number;
+  title: string;
+  status: Pick<Status, "name" | "category">;
+}
+export type ProjectWithCount = Project & { openCount: number; isLocked: false; lastActivityAt: string | null; statusCounts: StatusCounts; ticketsInPlay: TicketInPlay[] };
 /** The home page details of a project. `isLocked` is true for a private project the viewer cannot open. */
 export type PublicProject = Pick<Project, "id" | "key" | "name" | "description"> & { openCount: number; isLocked: boolean; lastActivityAt?: string | null };
 export type CurrentUser = Jsonified<Pick<UserRow, "id" | "name" | "email" | "avatarURL" | "createdAt">>;

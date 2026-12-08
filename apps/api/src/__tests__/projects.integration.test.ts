@@ -423,6 +423,63 @@ describe("GET /api/projects/with-counts", () => {
     expect(Date.parse(asOutsider.projects[0].lastActivityAt)).toBe(Date.parse(publicTicket.updatedAt));
     expect(Date.parse(asMember.projects[0].lastActivityAt)).toBe(Date.parse(privateTicket.updatedAt));
   });
+
+  it("counts tickets in each status category, leaving out soft-deleted ones", async () => {
+    const project = await createProject(cookies, { key: "MIX" });
+    const backlog = await getStatusID(project.id, "backlog");
+    const inProgress = await getStatusID(project.id, "in-progress");
+    const done = await getStatusID(project.id, "done");
+    const cancelled = await getStatusID(project.id, "cancelled");
+    await createTicket("MIX", backlog, "Backlog A");
+    await createTicket("MIX", backlog, "Backlog B");
+    await createTicket("MIX", inProgress, "Active");
+    await createTicket("MIX", done, "Closed");
+    await createTicket("MIX", cancelled, "Cancelled");
+    const deleted = await createTicket("MIX", inProgress, "Deleted");
+    await app.request(`/api/projects/MIX/tickets/${deleted.number}`, { method: "DELETE", headers: { Cookie: cookies } });
+
+    const res = await app.request("/api/projects/with-counts", { method: "GET", headers: { Cookie: cookies } });
+    const [mix] = (await res.json()).projects;
+
+    expect(mix.statusCounts).toEqual({ backlog: 2, active: 1, done: 1, cancelled: 1 });
+    expect(mix.openCount).toBe(mix.statusCounts.backlog + mix.statusCounts.active);
+  });
+
+  it("lists tickets in play in board order with their status, leaving out soft-deleted ones", async () => {
+    const project = await createProject(cookies, { key: "PLAY" });
+    const backlog = await getStatusID(project.id, "backlog");
+    const inProgress = await getStatusID(project.id, "in-progress");
+    const inReview = await getStatusID(project.id, "in-review");
+    await createTicket("PLAY", backlog, "Waiting");
+    const reviewing = await createTicket("PLAY", inReview, "Reviewing");
+    const building = await createTicket("PLAY", inProgress, "Building");
+    const deleted = await createTicket("PLAY", inProgress, "Deleted");
+    await app.request(`/api/projects/PLAY/tickets/${deleted.number}`, { method: "DELETE", headers: { Cookie: cookies } });
+
+    const res = await app.request("/api/projects/with-counts", { method: "GET", headers: { Cookie: cookies } });
+    const [play] = (await res.json()).projects;
+
+    expect(play.ticketsInPlay).toEqual([
+      { number: building.number, title: "Building", status: { name: "In Progress", category: "active" } },
+      { number: reviewing.number, title: "Reviewing", status: { name: "In Review", category: "active" } },
+    ]);
+  });
+
+  it("gives a non-member of a public project counts and tickets in play for its public tickets only", async () => {
+    const project = await createProject(cookies, { key: "PUB", visibility: "public" });
+    const backlog = await getStatusID(project.id, "backlog");
+    const inProgress = await getStatusID(project.id, "in-progress");
+    await createTicket("PUB", inProgress, "Public work");
+    await createTicket("PUB", inProgress, "Private work", "private");
+    await createTicket("PUB", backlog, "Private idea", "private");
+    const { cookies: outsider } = await createExtraUser("Outsider", "outsider@test.com");
+
+    const res = await app.request("/api/projects/with-counts", { method: "GET", headers: { Cookie: outsider } });
+    const [pub] = (await res.json()).projects;
+
+    expect(pub.statusCounts).toEqual({ backlog: 0, active: 1, done: 0, cancelled: 0 });
+    expect(pub.ticketsInPlay.map((ticket: { title: string }) => ticket.title)).toEqual(["Public work"]);
+  });
 });
 
 describe("GET /api/projects/public", () => {
