@@ -3,7 +3,7 @@ import app from "../index";
 import { db } from "../db";
 import { attachments, labels, projectMembers, statuses, ticketActivity, ticketLabels, ticketLinks, tickets } from "../db/schema";
 import { and, eq, isNull } from "drizzle-orm";
-import { createAuthenticatedUser, createExtraUser, createProject, createTicketInProject, resetDatabase, updateProject } from "./helpers";
+import { createAuthenticatedUser, createExtraUser, createKeyForUser, createProject, createTicketInProject, resetDatabase, updateProject } from "./helpers";
 
 let cookies: string;
 let projectID: string;
@@ -369,6 +369,100 @@ describe("GET /api/projects/:key/tickets/backlog", () => {
     const body = await res.json();
     const titles = body.tickets.map((ticket: { title: string }) => ticket.title);
     expect(titles).toEqual(expect.arrayContaining(["Public ticket", "Private ticket"]));
+  });
+});
+
+describe("GET /api/projects/:key/tickets/outline", () => {
+  let userID: string;
+
+  async function getOutline(headers: Record<string, string> = { Cookie: cookies }) {
+    const res = await app.request("/api/projects/TEST/tickets/outline", { headers });
+    return { status: res.status, body: await res.json() };
+  }
+
+  async function createChild(title: string, parentTicketID: string) {
+    const res = await createTicketRequest({ title, parentTicketID });
+    return (await res.json()).ticket;
+  }
+
+  beforeEach(async () => {
+    await resetDatabase();
+    const auth = await createAuthenticatedUser();
+    cookies = auth.cookies;
+    userID = auth.user.id;
+    const project = await createProject(cookies);
+    projectID = project.id;
+    statusID = await seedStatusID();
+  });
+
+  it("returns every ticket in short form, including old closed tickets and leaving out the trash", async () => {
+    const open = await createTicket({ title: "Open" });
+    const closed = await createTicket({ title: "Closed long ago", statusID: await getStatusIDBySlug("done") });
+    await db
+      .update(tickets)
+      .set({ completedAt: new Date("2020-01-01T00:00:00.000Z") })
+      .where(eq(tickets.id, closed.id));
+    const trashed = await createTicket({ title: "Trashed" });
+    await app.request(`/api/projects/TEST/tickets/${trashed.number}`, { method: "DELETE", headers: { Cookie: cookies } });
+
+    const { status, body } = await getOutline();
+
+    expect(status).toBe(200);
+    expect(body.tickets.map((ticket: { number: number }) => ticket.number)).toEqual([open.number, closed.number]);
+    expect(body.tickets[1]).toMatchObject({ title: "Closed long ago", priority: "medium", status: { name: "Done", category: "done" }, parentNumber: null });
+    expect(body.tickets[0]).not.toHaveProperty("description");
+  });
+
+  it("returns each ticket's labels in name order", async () => {
+    const projectLabels = await db.select({ id: labels.id, name: labels.name }).from(labels).where(eq(labels.projectID, projectID)).limit(3);
+    await createTicketRequest({ title: "Labelled", labelIDs: projectLabels.map(label => label.id) });
+
+    const { body } = await getOutline();
+
+    const expectedNames = projectLabels.map(label => label.name).sort((first, second) => first.localeCompare(second));
+    expect(body.tickets[0].labels.map((label: { name: string }) => label.name)).toEqual(expectedNames);
+  });
+
+  it("hides a private ticket from a non-member and shows it to a member", async () => {
+    await createTicket({ title: "Public ticket" });
+    await createTicket({ title: "Private ticket", visibility: "private" });
+    const { cookies: outsider } = await createExtraUser("Outsider", "outsider@test.com");
+
+    const asOutsider = await getOutline({ Cookie: outsider });
+    const asMember = await getOutline();
+
+    expect(asOutsider.body.tickets.map((ticket: { title: string }) => ticket.title)).toEqual(["Public ticket"]);
+    expect(asMember.body.tickets.map((ticket: { title: string }) => ticket.title)).toEqual(["Public ticket", "Private ticket"]);
+  });
+
+  it("leaves the parent number empty when the parent is hidden from the viewer", async () => {
+    const parent = await createTicket({ title: "Private parent", visibility: "private" });
+    await createChild("Public child", parent.id);
+    const { cookies: outsider } = await createExtraUser("Outsider", "outsider@test.com");
+
+    const asOutsider = await getOutline({ Cookie: outsider });
+    const asMember = await getOutline();
+
+    expect(asOutsider.body.tickets).toEqual([expect.objectContaining({ title: "Public child", parentNumber: null })]);
+    expect(asMember.body.tickets[1]).toMatchObject({ title: "Public child", parentNumber: parent.number });
+  });
+
+  it("leaves the parent number empty when the parent is in the trash", async () => {
+    const parent = await createTicket({ title: "Trashed parent" });
+    await createChild("Child", parent.id);
+    await app.request(`/api/projects/TEST/tickets/${parent.number}`, { method: "DELETE", headers: { Cookie: cookies } });
+
+    const { body } = await getOutline();
+
+    expect(body.tickets).toEqual([expect.objectContaining({ title: "Child", parentNumber: null })]);
+  });
+
+  it("refuses a key", async () => {
+    const { key } = await createKeyForUser(userID);
+
+    const { status } = await getOutline({ Authorization: `Bearer ${key}` });
+
+    expect(status).toBe(401);
   });
 });
 
