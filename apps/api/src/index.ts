@@ -53,6 +53,7 @@ export type {
   Ticket,
   TicketDetail,
   TicketChild,
+  TicketOutline,
   TicketSummary,
   TicketUser,
   SearchFilterOptions,

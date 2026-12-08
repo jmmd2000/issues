@@ -177,6 +177,12 @@ export const tickets = new Hono()
       return c.json({ tickets });
     }
   )
+  .get("/api/projects/:key/tickets/outline", requireAuth, zValidator("param", projectKeyParamSchema, validationHook), requireProjectRead, async c => {
+    const project = c.get("project");
+
+    const tickets = await TicketListing.listOutlineForProject(project.id, c.get("role"));
+    return c.json({ tickets });
+  })
   .get("/api/projects/:key/tickets/:num", optionalAuth, zValidator("param", ticketParamSchema, validationHook), requireProjectRead, async c => {
     const project = c.get("project");
     const { num } = c.req.valid("param");

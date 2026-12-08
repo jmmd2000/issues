@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { statuses, tickets, users } from "../../db/schema";
+import { labels, statuses, ticketLabels, tickets, users } from "../../db/schema";
 import type { Role } from "../../lib/access";
 import {
   archiveCutoffCondition,
@@ -111,6 +111,55 @@ export class TicketListing {
       .orderBy(tickets.statusID, sql`${tickets.position} COLLATE "C"`);
 
     return rows.map(({ ticket }) => ticket);
+  }
+
+  /**
+   * Lists every ticket of a project in short form, with no paging and no archive cutoff.
+   * Excludes soft-deleted tickets and tickets the viewer may not see. A ticket's
+   * `parentNumber` is null when its parent is not in the list, so a parent in the
+   * trash or hidden from the viewer is never named.
+   * @param projectID The ID of the project
+   * @param role The viewer's resolved role
+   * @returns The tickets in number order, each with its labels in name order
+   */
+  static async listOutlineForProject(projectID: string, role: Role | undefined) {
+    const where = and(eq(tickets.projectID, projectID), isNull(tickets.deletedAt), visibilityCondition(role, projectID));
+
+    const [rows, labelRows] = await Promise.all([
+      db
+        .select({
+          id: tickets.id,
+          number: tickets.number,
+          title: tickets.title,
+          priority: tickets.priority,
+          parentTicketID: tickets.parentTicketID,
+          updatedAt: tickets.updatedAt,
+          status: { id: statuses.id, name: statuses.name, category: statuses.category },
+        })
+        .from(tickets)
+        .innerJoin(statuses, eq(tickets.statusID, statuses.id))
+        .where(where)
+        .orderBy(tickets.number),
+      db
+        .select({ ticketID: ticketLabels.ticketID, label: { id: labels.id, name: labels.name, colour: labels.colour } })
+        .from(ticketLabels)
+        .innerJoin(labels, eq(ticketLabels.labelID, labels.id))
+        .innerJoin(tickets, eq(ticketLabels.ticketID, tickets.id))
+        .where(where)
+        .orderBy(sql`lower(${labels.name})`),
+    ]);
+
+    const numbersByID = new Map(rows.map(row => [row.id, row.number]));
+
+    return rows.map(row => ({
+      number: row.number,
+      title: row.title,
+      priority: row.priority,
+      status: row.status,
+      labels: labelRows.filter(labelRow => labelRow.ticketID === row.id).map(labelRow => labelRow.label),
+      parentNumber: row.parentTicketID ? (numbersByID.get(row.parentTicketID) ?? null) : null,
+      updatedAt: row.updatedAt,
+    }));
   }
 
   /**
