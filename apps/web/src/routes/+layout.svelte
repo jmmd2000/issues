@@ -3,7 +3,7 @@
   import "$lib/../app.css";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { Search } from "@lucide/svelte";
+  import { Rows3, Search } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import type { LayoutProps } from "./$types";
   import favicon from "$lib/assets/favicon.svg";
@@ -30,9 +30,16 @@
       <a href={resolve("/")}>Issues</a>
     </span>
 
+    {#if data.user}
+      <a class="nav-link" href={resolve("/overview")}>
+        <Rows3 size={14} strokeWidth={2.4} />
+        <span class="nav-label">Overview</span>
+      </a>
+    {/if}
+
     <a class="nav-link" href={resolve("/search")}>
       <Search size={14} strokeWidth={2.4} />
-      Search
+      <span class="nav-label">Search</span>
     </a>
 
     <div class="nav-actions">
@@ -87,6 +94,17 @@
     &:hover {
       background: var(--colour-bg-hover);
       color: var(--colour-text);
+    }
+  }
+
+  @media (max-width: 40rem) {
+    .nav-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
 
