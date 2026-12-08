@@ -48,6 +48,8 @@ export type {
   ProjectMemberUser,
   ProjectMember,
   ProjectDetail,
+  StatusCounts,
+  TicketInPlay,
   Ticket,
   TicketDetail,
   TicketChild,
