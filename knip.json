@@ -3,7 +3,8 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
-      "ignoreDependencies": ["@sentry/cli"]
+      "ignoreDependencies": ["@sentry/cli"],
+      "ignoreUnresolved": ["src/__tests__/setup/useTestDatabase.ts", "src/__tests__/setup/globalSetup.ts"]
     },
     "apps/web": {
       "entry": ["scripts/*.mjs", "src/**/*.test-d.ts"]
