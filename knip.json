@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "ignoreDependencies": ["@sentry/cli"]
+    },
+    "apps/web": {
+      "entry": ["scripts/*.mjs", "src/**/*.test-d.ts"]
+    }
+  }
+}

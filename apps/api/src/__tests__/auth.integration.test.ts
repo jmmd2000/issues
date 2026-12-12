@@ -234,6 +234,7 @@ describe("GET /api/auth/me", () => {
   });
 
   it("returns 401 if the user could not be found", async () => {
+    // eslint-disable-next-line drizzle/enforce-delete-with-where -- the test removes every session so the cookie no longer matches one
     await db.delete(sessions);
 
     const res = await app.request("/api/auth/me", {

@@ -71,6 +71,7 @@ Run these from the repo root.
 | `pnpm typecheck`                       | Type check every package                                |
 | `pnpm lint`                            | Run ESLint                                              |
 | `pnpm format` / `pnpm format:check`    | Fix or check formatting and lint                        |
+| `pnpm deadcode`                        | List unused files, exports and packages with knip       |
 | `pnpm test`                            | Run the unit and integration tests                      |
 | `pnpm test:unit`                       | Run the fast tests, which the pre-commit hook also runs |
 | `pnpm test:integration`                | Run the API tests against a real database               |

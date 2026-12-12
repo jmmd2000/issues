@@ -125,7 +125,7 @@
                 <div>
                   <dt>Source</dt>
                   <dd>
-                    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+                    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- links to the project's repo on another site, not an app route -->
                     <a class="repo-link" href={project.repo} target="_blank" rel="noreferrer noopener" title={project.repo}>
                       <span class="repo-text">{repoLabel}</span>
                       <ExternalLink size={11} />

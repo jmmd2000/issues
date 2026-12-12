@@ -84,7 +84,7 @@
 </script>
 
 <div class="markdown-body" bind:this={container} onclick={handleClick} role="presentation">
-  <!-- eslint-disable svelte/no-at-html-tags -->
+  <!-- eslint-disable svelte/no-at-html-tags -- renderMarkdown() sanitises the HTML with DOMPurify -->
   {@html html}
 </div>
 

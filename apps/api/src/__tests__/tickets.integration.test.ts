@@ -492,6 +492,7 @@ describe("ticket list visibility filter", () => {
 
   it("filters the board", async () => {
     const [active] = await db.select({ id: statuses.id }).from(statuses).where(eq(statuses.category, "active")).limit(1);
+    // eslint-disable-next-line drizzle/enforce-update-with-where -- the test moves both of its tickets to the active status
     await db.update(tickets).set({ statusID: active.id });
 
     expect(await titles("/api/projects/TEST/tickets/board?visibility=private")).toEqual(["Private ticket"]);
