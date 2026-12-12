@@ -60,7 +60,7 @@
         <span class="filename" title={attachment.filename}>{attachment.filename}</span>
         <span class="meta">
           <span>{formatSize(attachment.sizeBytes)}</span>
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- links to an uploaded file, not an app route -->
           <a class="original-link" href={attachmentURL(attachment)} target="_blank" rel="noreferrer noopener">Open original</a>
         </span>
       </figcaption>

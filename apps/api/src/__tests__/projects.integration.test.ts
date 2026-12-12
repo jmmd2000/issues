@@ -221,6 +221,7 @@ describe("GET /api/projects/", () => {
   });
 
   it("returns 401 for expired session cookie", async () => {
+    // eslint-disable-next-line drizzle/enforce-delete-with-where -- the test removes every session so the cookie no longer matches one
     await db.delete(sessions);
 
     const res = await app.request("/api/projects", {

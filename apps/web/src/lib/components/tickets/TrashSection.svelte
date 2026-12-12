@@ -35,7 +35,7 @@
       else params.set(key, value);
     }
     const search = params.toString();
-    // eslint-disable-next-line svelte/no-navigation-without-resolve
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- pageStore.url.pathname is the current path, which already includes the base
     void goto(`${pageStore.url.pathname}${search ? `?${search}` : ""}`, { keepFocus: true, noScroll: true });
   }
 

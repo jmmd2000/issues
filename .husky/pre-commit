@@ -1,1 +1,1 @@
-lint-staged --fail-on-changes && pnpm typecheck && pnpm test:unit
+sh scripts/scanStagedSecrets.sh && lint-staged --fail-on-changes && pnpm typecheck && pnpm test:unit

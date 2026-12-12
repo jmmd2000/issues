@@ -6,3 +6,4 @@ pnpm-lock.yaml
 .claude
 docs/*.html
 .impeccable
+eslint-suppressions.json

@@ -47,7 +47,7 @@
       message = { type: "success", text: "Signed in." };
       const target = safeNext();
       await invalidateAll();
-      // eslint-disable-next-line svelte/no-navigation-without-resolve
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- safeNext() returns resolve("/") or a same-site path from the next parameter
       redirectTimer = setTimeout(() => void goto(target), 1200);
     } catch {
       message = { type: "error", text: "Network error. Please try again." };

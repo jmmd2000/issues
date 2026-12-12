@@ -210,7 +210,6 @@
         {#if isLocked}
           <span class="ticket-pill">{part.projectKey}-{part.number}</span>
         {:else}
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
           <a class="ticket-pill" href={ticketHref(part)} title={part.title ?? ""}>{part.projectKey}-{part.number}</a>
         {/if}
       {/if}
