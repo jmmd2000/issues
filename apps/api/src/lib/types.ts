@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { apiKeys, attachments, comments, labels, projectMembers, projects, statuses, ticketActivity, ticketCounters, ticketLabels, ticketLinks, tickets, users } from "../db/schema";
+import { apiKeys, attachments, comments, labels, projectMembers, projects, statuses, ticketActivity, tickets, users } from "../db/schema";
 import { ACTIVITY_ACTIONS, KEY_ACCESS_LEVELS, LINK_TYPES, PRIORITIES, SEARCH_SORT_COLUMNS, SEARCH_SORT_DIRECTIONS, STATUS_CATEGORIES } from "./constants";
 
 export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -20,13 +20,10 @@ export type ProjectMemberRow = typeof projectMembers.$inferSelect;
 export type StatusRow = typeof statuses.$inferSelect;
 export type LabelRow = typeof labels.$inferSelect;
 export type TicketRow = typeof tickets.$inferSelect;
-export type TicketCounterRow = typeof ticketCounters.$inferSelect;
-export type TicketLabelRow = typeof ticketLabels.$inferSelect;
 
 export type ActivityInsert = typeof ticketActivity.$inferInsert;
 export type ActivityRow = typeof ticketActivity.$inferSelect;
 export type CommentRow = typeof comments.$inferSelect;
-export type TicketLinkRow = typeof ticketLinks.$inferSelect;
 export type AttachmentRow = typeof attachments.$inferSelect;
 export type ApiKeyRow = typeof apiKeys.$inferSelect;
 
@@ -238,10 +235,8 @@ export type {
   CompactComment,
   CompactActivity,
   CompactLink,
-  CompactMember,
   CompactStatus,
   CompactLabel,
   CompactStats,
-  CompactMemberStats,
   CompactAttachment,
 } from "@issues/shared";

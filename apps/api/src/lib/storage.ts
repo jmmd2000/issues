@@ -37,15 +37,6 @@ export async function writeAttachment(storageKey: string, bytes: Buffer): Promis
   await fs.promises.writeFile(fullPath(storageKey), bytes);
 }
 
-export function attachmentExists(storageKey: string): boolean {
-  try {
-    fs.statSync(fullPath(storageKey));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function attachmentSize(storageKey: string): number | null {
   try {
     return fs.statSync(fullPath(storageKey)).size;

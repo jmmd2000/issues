@@ -50,18 +50,6 @@ export function renderMarkdown(source: string): string {
   return absolutiseUploads(DOMPurify.sanitize(html));
 }
 
-// Render then strip every tag to produce a single-line plaintext summary (e.g. list previews)
-// Collapses any run of whitespace (spaces, tabs, newlines) to a single space, then truncates at word boundary.
-export function stripMarkdown(source: string, max = 200): string {
-  const plain = DOMPurify.sanitize(renderMarkdown(source), { ALLOWED_TAGS: [], ALLOWED_ATTR: [] }).replace(/\s+/g, " ").trim();
-
-  if (plain.length <= max) return plain;
-  const slice = plain.slice(0, max);
-  const lastSpace = slice.lastIndexOf(" ");
-  const truncated = lastSpace > 0 ? slice.slice(0, lastSpace).trim() : slice.trim();
-  return `${truncated}...`;
-}
-
 // Deduped list of `PROJ-123` refs found in the source — useful for persisting ticket_links on save.
 export function extractTicketRefs(source: string): Array<{ projectKey: string; number: number }> {
   const seen = new Set<string>();

@@ -1,4 +1,4 @@
-import type { Comment, GlobalActivity, Label, ProjectActivity, ProjectDetail, ProjectMember, ProjectStats, ProjectWithCount, PublicProject, Status, TicketActivity, TicketLink } from "@issues/api";
+import type { Comment, GlobalActivity, Label, ProjectActivity, ProjectMember, ProjectWithCount, PublicProject, Status, TicketActivity, TicketLink } from "@issues/api";
 
 const baseDate = "2026-05-01T10:00:00.000Z";
 
@@ -83,44 +83,6 @@ export function makeProjectActivity(overrides: Partial<ProjectActivity> = {}): P
   return {
     ...makeActivity(),
     ticket: { id: "00000000-0000-0000-0000-0000000000t1", number: 1, title: "Initial ticket" },
-    ...overrides,
-  };
-}
-
-export function makeProjectDetail(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
-  const owner = makeMember({
-    userID: "00000000-0000-0000-0000-0000000000u0",
-    role: "owner",
-    user: { id: "00000000-0000-0000-0000-0000000000u0", name: "Olivia Owner", avatarURL: null, createdAt: baseDate, updatedAt: baseDate },
-  });
-  return {
-    id: "00000000-0000-0000-0000-0000000000p1",
-    key: "TEST",
-    name: "Test Project",
-    description: "A test project",
-    repo: null,
-    stack: [],
-    metadata: {},
-    visibility: "public",
-    showOnHomePage: false,
-    hiddenFromKeys: false,
-    ownerID: owner.userID,
-    createdAt: baseDate,
-    updatedAt: baseDate,
-    statuses: [makeStatus()],
-    labels: [makeLabel()],
-    members: [owner],
-    ...overrides,
-  };
-}
-
-export function makeProjectStats(overrides: Partial<ProjectStats> = {}): ProjectStats {
-  return {
-    totalTickets: 0,
-    openTickets: 0,
-    closedTickets: 0,
-    lastActivityAt: null,
-    byMember: {},
     ...overrides,
   };
 }
