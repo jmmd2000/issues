@@ -43,4 +43,19 @@ describe("OverviewGroup", () => {
     await expect.element(screen.getByRole("link", { name: /DOCS-1,/ })).not.toHaveAttribute("data-fade");
     await expect.element(screen.getByRole("link", { name: /DOCS-2,/ })).toHaveAttribute("data-fade", "true");
   });
+
+  it("draws open tickets as rows and closed tickets as lines at the tickets distance", async () => {
+    const done = { id: "done", name: "Done", category: "done" as const, position: 0 };
+    const closedTickets = [
+      { ...makeTicket(1), status: done },
+      { ...makeTicket(2), status: done },
+    ];
+
+    const openScreen = await render(OverviewGroup, { group: { status: todo, tickets: [makeTicket(3), makeTicket(4)] }, projectKey: "DOCS", distance: "tickets", canEdit: true });
+    expect(openScreen.container.querySelectorAll("[data-status-ticket] button")).toHaveLength(2);
+
+    const closedScreen = await render(OverviewGroup, { group: { status: done, tickets: closedTickets }, projectKey: "DOCS", distance: "tickets", canEdit: true });
+    expect(closedScreen.container.querySelectorAll("button")).toHaveLength(0);
+    expect(closedScreen.container.querySelectorAll("a")).toHaveLength(2);
+  });
 });
