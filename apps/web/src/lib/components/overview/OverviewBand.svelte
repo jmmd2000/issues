@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import type { HomeProject } from "$lib/homeProjects";
   import { formatAbsolute, timeAgo } from "$lib/time";
   import StatusChip from "$lib/components/tickets/StatusChip.svelte";
   import StatusBar from "./StatusBar.svelte";
 
-  let { project }: { project: HomeProject } = $props();
+  /** `open` marks the project whose tickets show under its band. A closed band links to that view. */
+  let { project, open = false }: { project: HomeProject; open?: boolean } = $props();
 
   const shownTicketCount = 2;
 </script>
@@ -13,7 +15,7 @@
   {@const total = project.statusCounts.backlog + project.statusCounts.active + project.statusCounts.done + project.statusCounts.cancelled}
   {@const shownTickets = project.ticketsInPlay.slice(0, shownTicketCount)}
   {@const moreCount = project.ticketsInPlay.length - shownTickets.length}
-  <section class="band" aria-label={project.name}>
+  {#snippet details()}
     <span class="key">{project.key}</span>
     <span class="name">{project.name}</span>
     <span class="bar"><StatusBar counts={project.statusCounts} /></span>
@@ -21,7 +23,7 @@
     <span class="date" title={formatAbsolute(project.lastActivityAt)}>
       {#if project.lastActivityAt}Changed {timeAgo(project.lastActivityAt)}{:else}No changes{/if}
     </span>
-    {#if shownTickets.length > 0}
+    {#if !open && shownTickets.length > 0}
       <ul class="in-play">
         {#each shownTickets as ticket (ticket.number)}
           <li>
@@ -35,7 +37,13 @@
         {/if}
       </ul>
     {/if}
-  </section>
+  {/snippet}
+
+  {#if open}
+    <section class="band open" aria-label={project.name} aria-current="true">{@render details()}</section>
+  {:else}
+    <a class="band" href="{resolve('/overview')}?project={project.key}" data-sveltekit-noscroll>{@render details()}</a>
+  {/if}
 {:else}
   <section class="band locked" aria-label={project.name}>
     <span class="name">{project.name}</span>
@@ -54,6 +62,27 @@
     gap: 0.35rem 1rem;
     padding: 0.85rem 0.75rem;
     border-radius: var(--border-radius-outer);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  a.band:hover {
+    background: var(--colour-bg-hover);
+  }
+
+  .band.open {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    border-radius: 0;
+    background: var(--colour-bg);
+    box-shadow: 0 1px 0 var(--colour-border);
+
+    & .name {
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
   }
 
   .band.locked {
@@ -156,6 +185,10 @@
 
     .band.locked {
       grid-template-areas: "key name counts";
+    }
+
+    .band.open .name {
+      font-size: 1.35rem;
     }
   }
 </style>

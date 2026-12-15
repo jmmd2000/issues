@@ -24,6 +24,27 @@ describe("OverviewBand", () => {
     await expect.element(screen.getByText("and 1 more in play")).toBeInTheDocument();
   });
 
+  it("links a closed band to its project's address on the overview", async () => {
+    const project = makeHomeProject({ key: "DOCS" });
+
+    const screen = await render(OverviewBand, { project });
+
+    await expect.element(screen.getByRole("link")).toHaveAttribute("href", "/overview?project=DOCS");
+  });
+
+  it("leaves out the link and the tickets in play when the band is open", async () => {
+    const project = makeHomeProject({
+      key: "DOCS",
+      statusCounts: { backlog: 0, active: 1, done: 0, cancelled: 0 },
+      ticketsInPlay: [{ number: 1, title: "First", status: inProgress }],
+    });
+
+    const screen = await render(OverviewBand, { project, open: true });
+
+    expect(screen.getByRole("link").elements()).toHaveLength(0);
+    expect(screen.getByText("DOCS-1").elements()).toHaveLength(0);
+  });
+
   it("shows a locked project's name and open count only", async () => {
     const project = makeLockedProject({ key: "OPS", name: "Release Infrastructure", openCount: 4 });
 
@@ -33,5 +54,6 @@ describe("OverviewBand", () => {
     await expect.element(screen.getByText("open", { exact: false })).toHaveTextContent("4 open");
     expect(screen.getByText("OPS").elements()).toHaveLength(0);
     expect(screen.getByRole("img").elements()).toHaveLength(0);
+    expect(screen.getByRole("link").elements()).toHaveLength(0);
   });
 });
