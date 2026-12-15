@@ -1,6 +1,6 @@
 {
   "name": "issues",
-  "version": "2.11.1",
+  "version": "2.11.2",
   "type": "module",
   "description": "",
   "scripts": {
@@ -15,7 +15,6 @@
     "test:unit": "vitest run --project api-unit --project web-server --project web-client",
     "test:integration": "NODE_ENV=test vitest run --project api-integration",
     "coverage": "NODE_ENV=test vitest run --coverage",
-    "test:e2e": "pnpm -r --if-present test:e2e",
     "db:generate": "pnpm --filter @issues/api db:generate",
     "db:migrate": "pnpm --filter @issues/api db:migrate",
     "db:seed": "pnpm --filter @issues/api db:seed",
