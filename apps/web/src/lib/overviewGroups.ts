@@ -39,3 +39,28 @@ export function statusGroups(tickets: TicketOutline[]): StatusGroup[] {
     tickets: [...group.tickets].sort((first, second) => (isClosed(first) ? second.number - first.number : first.number - second.number)),
   }));
 }
+
+/**
+ * The tickets to keep lit while one ticket is pointed at: the ticket itself, its parent and the parent's
+ * other subtickets, and its own subtickets. Returns null when the ticket has no parent and no subtickets,
+ * so nothing fades.
+ */
+export function ticketFamily(tickets: TicketOutline[], number: number): Set<number> | null {
+  const ticket = tickets.find(candidate => candidate.number === number);
+  if (!ticket) return null;
+
+  const subtickets = tickets.filter(candidate => candidate.parentNumber === number);
+  if (ticket.parentNumber === null && subtickets.length === 0) return null;
+
+  const family = new Set<number>([number]);
+  for (const subticket of subtickets) family.add(subticket.number);
+
+  const parentNumber = ticket.parentNumber;
+  if (parentNumber === null) return family;
+
+  family.add(parentNumber);
+  for (const candidate of tickets) {
+    if (candidate.parentNumber === parentNumber) family.add(candidate.number);
+  }
+  return family;
+}
