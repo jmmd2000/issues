@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { afterNavigate, goto } from "$app/navigation";
+  import { afterNavigate, goto, onNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import type { AfterNavigate } from "@sveltejs/kit";
   import type { PageProps } from "./$types";
   import { sortProjects } from "$lib/homeProjects";
+  import { morphOverview } from "$lib/overviewMorph";
   import { allProjects, overviewQuery, readOverviewAddress, stepBack, type OverviewAddress, type OverviewDistance } from "$lib/overviewAddress";
   import OverviewBand from "$lib/components/overview/OverviewBand.svelte";
   import OverviewProject from "$lib/components/overview/OverviewProject.svelte";
@@ -106,6 +107,8 @@
     band.scrollIntoView({ block: "nearest" });
   }
 
+  onNavigate(navigation => morphOverview(navigation, resolve("/overview")));
+
   afterNavigate(({ from, to, type }) => {
     const fromAddress = addressOf(from);
     // This page is mounted, so `to` is the overview. Its route id is null on the first load.
@@ -162,6 +165,11 @@
 </div>
 
 <style>
+  :global(::view-transition-group(*)) {
+    animation-duration: var(--motion-slow);
+    animation-timing-function: var(--ease-out-quart);
+  }
+
   .overview {
     width: min(100%, 70rem);
     margin: 0 auto;

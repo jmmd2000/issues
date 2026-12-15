@@ -85,13 +85,20 @@
 </script>
 
 {#snippet ticketLine(ticket: TicketOutline)}
-  <div class="line" data-fade={isFaded(ticket) ? "true" : undefined} data-sveltekit-noscroll>
+  <div class="line" data-fade={isFaded(ticket) ? "true" : undefined} data-ticket={ticket.number} data-sveltekit-noscroll>
     <TicketRow ticket={{ number: ticket.number, title: ticket.title, projectKey }} status={ticket.status} priority={ticket.priority} href="{resolve('/overview')}{openTicketQuery(ticket.number)}" />
   </div>
 {/snippet}
 
 {#snippet closedLine(ticket: TicketOutline)}
-  <a class="closed-line" href="{resolve('/overview')}{openTicketQuery(ticket.number)}" data-fade={isFaded(ticket) ? "true" : undefined} data-closed-ticket={ticket.number} data-sveltekit-noscroll>
+  <a
+    class="closed-line"
+    href="{resolve('/overview')}{openTicketQuery(ticket.number)}"
+    data-fade={isFaded(ticket) ? "true" : undefined}
+    data-closed-ticket={ticket.number}
+    data-ticket={ticket.number}
+    data-sveltekit-noscroll
+  >
     <span class="key">{projectKey}-{ticket.number}</span>
     <span class="title"><CrossedOffText crossed>{ticket.title}</CrossedOffText></span>
     {#if ticket.status.category === "cancelled"}
@@ -137,7 +144,7 @@
   {:else if distance === "tickets"}
     <div class="lines">
       {#each group.tickets as ticket (ticket.number)}
-        <div class="line" data-fade={isFaded(ticket) ? "true" : undefined}>
+        <div class="line" data-fade={isFaded(ticket) ? "true" : undefined} data-ticket={ticket.number}>
           <OverviewTicketRow {ticket} {projectKey} href="{resolve('/overview')}{openTicketQuery(ticket.number)}" {statuses} {canEdit} {onstatuschange} />
         </div>
       {/each}
@@ -153,6 +160,7 @@
       {#each group.tickets as ticket (ticket.number)}
         <a
           class="cell tinted"
+          data-ticket={ticket.number}
           style:--tint={`var(--colour-status-${ticket.status.category})`}
           href="{resolve('/overview')}{openTicketQuery(ticket.number)}"
           aria-label="{projectKey}-{ticket.number}, {ticket.title}, {ticket.status.name}"

@@ -41,14 +41,20 @@
   {/snippet}
 
   {#if open}
-    <a class="band open" href={resolve("/overview")} aria-current="true" data-band={project.key} data-sveltekit-noscroll>{@render details()}</a>
-  {:else}
-    <a class="band" href="{resolve('/overview')}{overviewQuery({ distance: 'project', projectKey: project.key, label: null, ticketNumber: null })}" data-band={project.key} data-sveltekit-noscroll
+    <a class="band open" style:view-transition-name="band-{project.key.toLowerCase()}" href={resolve("/overview")} aria-current="true" data-band={project.key} data-sveltekit-noscroll
       >{@render details()}</a
+    >
+  {:else}
+    <a
+      class="band"
+      style:view-transition-name="band-{project.key.toLowerCase()}"
+      href="{resolve('/overview')}{overviewQuery({ distance: 'project', projectKey: project.key, label: null, ticketNumber: null })}"
+      data-band={project.key}
+      data-sveltekit-noscroll>{@render details()}</a
     >
   {/if}
 {:else}
-  <section class="band locked" aria-label={project.name}>
+  <section class="band locked" style:view-transition-name="band-{project.key.toLowerCase()}" aria-label={project.name}>
     <span class="name">{project.name}</span>
     <span class="counts"><strong>{project.openCount}</strong> open</span>
   </section>
