@@ -1,29 +1,44 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { invalidateAll } from "$app/navigation";
-  import type { Status, TicketOutline } from "@issues/api";
+  import { resolve } from "$app/paths";
+  import type { Attachment, Comment, ProjectDetail, Status, TicketActivity, TicketDetail, TicketLink, TicketOutline } from "@issues/api";
   import { client } from "$lib/api/client";
-  import type { OverviewAddress } from "$lib/overviewAddress";
+  import { overviewQuery, stepBack, type OverviewAddress } from "$lib/overviewAddress";
   import { statusGroups, ticketFamily } from "$lib/overviewGroups";
   import { pushToast } from "$lib/stores/toast.svelte";
   import OverviewGroup from "./OverviewGroup.svelte";
   import OverviewLabelToggles from "./OverviewLabelToggles.svelte";
+  import OverviewTicket from "./OverviewTicket.svelte";
+
+  /** The ticket open in full at the ticket distance, with everything it shows. */
+  interface OpenTicket {
+    ticket: TicketDetail;
+    project: ProjectDetail;
+    comments: Comment[];
+    activity: TicketActivity[];
+    links: TicketLink[];
+    attachments: Attachment[];
+  }
 
   interface OverviewProjectProps {
     projectKey: string;
     tickets: TicketOutline[];
-    /** The overview address. Its distance is "project" or "tickets" while a project is open. */
+    /** The overview address. Its distance is "project", "tickets" or "ticket" while a project is open. */
     address: OverviewAddress;
     /** The project's statuses. Empty at the project distance. */
     statuses: Status[];
-    /** Whether the viewer may change a ticket's status at the tickets distance. */
+    /** Whether the viewer may change a ticket's status at the tickets and ticket distances. */
     canEdit: boolean;
+    /** The ticket open in full. Null at every distance but the ticket distance. */
+    openTicket?: OpenTicket | null;
   }
 
-  let { projectKey, tickets, address, statuses, canEdit }: OverviewProjectProps = $props();
+  let { projectKey, tickets, address, statuses, canEdit, openTicket = null }: OverviewProjectProps = $props();
 
   const groups = $derived(statusGroups(tickets));
-  const distance = $derived(address.distance === "tickets" ? "tickets" : "project");
+  const distance = $derived(address.distance === "projects" ? "project" : address.distance);
+  const closeHref = $derived(`${resolve("/overview")}${overviewQuery(stepBack(address))}`);
 
   let pointedNumber = $state<number | null>(null);
   const pointedTicket = $derived(tickets.find(ticket => ticket.number === pointedNumber) ?? null);
@@ -57,6 +72,12 @@
   }
 </script>
 
+{#snippet fullTicket()}
+  {#if openTicket}
+    <OverviewTicket {...openTicket} {canEdit} {closeHref} onstatuschange={changeStatus} />
+  {/if}
+{/snippet}
+
 <div class="groups">
   <OverviewLabelToggles {tickets} {address} />
   {#each groups as group (group.status.id)}
@@ -69,9 +90,11 @@
       highlightLabel={address.label}
       onpoint={number => (pointedNumber = number)}
       {distance}
+      openTicketNumber={openTicket?.ticket.number ?? null}
       {statuses}
       {canEdit}
       onstatuschange={changeStatus}
+      openTicket={fullTicket}
     />
   {/each}
   {#if groups.length === 0}

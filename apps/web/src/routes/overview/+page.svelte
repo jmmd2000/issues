@@ -17,16 +17,24 @@
   const openProjectName = $derived(data.openProject ? projects.find(project => project.key === data.openProject?.key)?.name : undefined);
 
   const address: OverviewAddress = $derived(
-    data.openProject ? { distance: data.openProject.distance, projectKey: data.openProject.key, label: page.url.searchParams.get("label") || null } : allProjects
+    data.openProject
+      ? {
+          distance: data.openProject.distance,
+          projectKey: data.openProject.key,
+          label: page.url.searchParams.get("label") || null,
+          ticketNumber: data.openProject.openTicket?.ticket.number ?? null,
+        }
+      : allProjects
   );
 
   /** The distances from furthest to closest. */
-  const distanceOrder: OverviewDistance[] = ["projects", "project", "tickets"];
+  const distanceOrder: OverviewDistance[] = ["projects", "project", "tickets", "ticket"];
 
   const distanceOptions: SegmentedOption<OverviewDistance>[] = $derived.by(() => {
     const options: SegmentedOption<OverviewDistance>[] = [{ value: "projects", label: "All projects" }];
     if (!openProjectName) return options;
     options.push({ value: "project", label: openProjectName }, { value: "tickets", label: "Tickets" });
+    if (address.ticketNumber !== null) options.push({ value: "ticket", label: `${address.projectKey}-${address.ticketNumber}` });
     return options;
   });
 
@@ -51,26 +59,67 @@
     return readOverviewAddress(target.url.searchParams);
   }
 
-  afterNavigate(({ from, to, type }) => {
-    const fromAddress = addressOf(from);
-    const toAddress = addressOf(to);
-    if (!toAddress) return;
+  /** Moves focus to the ticket open in full and scrolls it into view. */
+  function focusOpenTicket() {
+    const heading = document.getElementById("open-ticket-title");
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    heading.closest("article")?.scrollIntoView({ block: "nearest" });
+  }
 
-    const projectJustOpened = toAddress.projectKey !== null && fromAddress?.projectKey !== toAddress.projectKey;
-    if (projectJustOpened) {
-      // Back and Forward restore the scroll position the user left, so only a fresh step closer scrolls.
-      if (type === "popstate") return;
-      document.getElementById(`project-${toAddress.projectKey}`)?.scrollIntoView({ block: "start" });
+  /** Moves focus to a ticket's row or line at the tickets distance and scrolls it into view. */
+  function focusTicketRow(projectKey: string, ticketNumber: number) {
+    const project = document.getElementById(`project-${projectKey}`);
+    const target = project?.querySelector<HTMLElement>(`[data-status-ticket="${ticketNumber}"] button, [data-row-ticket="${ticketNumber}"], [data-closed-ticket="${ticketNumber}"]`);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Whether the navigation opens a project or a ticket that was not open before. */
+  function opensSomethingNew(fromAddress: OverviewAddress | null, toAddress: OverviewAddress) {
+    if (toAddress.projectKey !== null && fromAddress?.projectKey !== toAddress.projectKey) return true;
+    return toAddress.ticketNumber !== null && fromAddress?.ticketNumber !== toAddress.ticketNumber;
+  }
+
+  /** Brings the newly opened ticket into view, or else the newly opened project. */
+  function showOpened(toAddress: OverviewAddress) {
+    if (toAddress.ticketNumber !== null) {
+      focusOpenTicket();
       return;
     }
+    document.getElementById(`project-${toAddress.projectKey}`)?.scrollIntoView({ block: "start" });
+  }
 
-    if (!fromAddress?.projectKey) return;
+  /** After a step back, puts focus on the ticket's row when leaving a ticket, or else on the project's band. */
+  function focusAfterStepBack(fromAddress: OverviewAddress, toAddress: OverviewAddress) {
+    if (!fromAddress.projectKey) return;
     const steppedBack = distanceOrder.indexOf(toAddress.distance) < distanceOrder.indexOf(fromAddress.distance);
     if (!steppedBack) return;
+    if (fromAddress.ticketNumber !== null && toAddress.distance === "tickets") {
+      focusTicketRow(fromAddress.projectKey, fromAddress.ticketNumber);
+      return;
+    }
     const band = document.querySelector<HTMLElement>(`[data-band="${fromAddress.projectKey}"]`);
     if (!band) return;
     band.focus({ preventScroll: true });
     band.scrollIntoView({ block: "nearest" });
+  }
+
+  afterNavigate(({ from, to, type }) => {
+    const fromAddress = addressOf(from);
+    // This page is mounted, so `to` is the overview. Its route id is null on the first load.
+    if (!to) return;
+    const toAddress = readOverviewAddress(to.url.searchParams);
+
+    if (opensSomethingNew(fromAddress, toAddress)) {
+      // Back and Forward restore the scroll position the user left, so only a fresh step closer scrolls.
+      if (type === "popstate") return;
+      showOpened(toAddress);
+      return;
+    }
+
+    if (fromAddress) focusAfterStepBack(fromAddress, toAddress);
   });
 </script>
 
@@ -97,7 +146,14 @@
         <div class="project" id="project-{project.key}">
           <OverviewBand {project} {open} />
           {#if open && data.openProject}
-            <OverviewProject projectKey={project.key} tickets={data.openProject.tickets} {address} statuses={data.openProject.statuses} canEdit={data.openProject.canEdit} />
+            <OverviewProject
+              projectKey={project.key}
+              tickets={data.openProject.tickets}
+              {address}
+              statuses={data.openProject.statuses}
+              canEdit={data.openProject.canEdit}
+              openTicket={data.openProject.openTicket}
+            />
           {/if}
         </div>
       {/each}

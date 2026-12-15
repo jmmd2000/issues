@@ -1,7 +1,8 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import type { Snippet } from "svelte";
   import type { Status, TicketOutline } from "@issues/api";
-  import type { OverviewDistance } from "$lib/overviewAddress";
+  import { overviewQuery, type OverviewDistance } from "$lib/overviewAddress";
   import type { StatusGroup } from "$lib/overviewGroups";
   import CrossedOffText from "$lib/components/tickets/CrossedOffText.svelte";
   import PriorityChip from "$lib/components/tickets/PriorityChip.svelte";
@@ -21,8 +22,15 @@
     /** The label chosen in the label toggles. Tickets without it fade. */
     highlightLabel?: string | null;
     onpoint?: (number: number | null) => void;
-    /** The project distance draws cells and lines. The tickets distance draws rows for open tickets and lines for closed ones. */
-    distance?: Extract<OverviewDistance, "project" | "tickets">;
+    /**
+     * The project distance draws cells and lines. The tickets distance draws rows for open tickets and lines for closed ones.
+     * The ticket distance draws the group holding the open ticket as lines around it, and any other group as at the project distance.
+     */
+    distance?: Exclude<OverviewDistance, "projects">;
+    /** The number of the ticket open in full at the ticket distance. */
+    openTicketNumber?: number | null;
+    /** The ticket open in full, drawn in its place when this group holds it. */
+    openTicket?: Snippet;
     /** The project's statuses, for the status picker at the tickets distance. */
     statuses?: Status[];
     /** Whether the viewer may change a ticket's status at the tickets distance. */
@@ -39,6 +47,8 @@
     highlightLabel = null,
     onpoint,
     distance = "project",
+    openTicketNumber = null,
+    openTicket,
     statuses = [],
     canEdit = false,
     onstatuschange,
@@ -47,6 +57,16 @@
   const inPlay = $derived(group.status.category === "active");
   const closed = $derived(group.status.category === "done" || group.status.category === "cancelled");
   const readoutTicket = $derived(pointedTicket?.status.id === group.status.id ? pointedTicket : null);
+  const holdsOpenTicket = $derived(distance === "ticket" && group.tickets.some(ticket => ticket.number === openTicketNumber));
+
+  function isClosed(ticket: TicketOutline) {
+    return ticket.status.category === "done" || ticket.status.category === "cancelled";
+  }
+
+  /** The overview query with this ticket open in full, keeping the chosen label. */
+  function openTicketQuery(number: number) {
+    return overviewQuery({ distance: "ticket", projectKey, label: highlightLabel, ticketNumber: number });
+  }
 
   function isLit(number: number) {
     return litNumbers?.has(number) ?? false;
@@ -64,6 +84,22 @@
   }
 </script>
 
+{#snippet ticketLine(ticket: TicketOutline)}
+  <div class="line" data-fade={isFaded(ticket) ? "true" : undefined} data-sveltekit-noscroll>
+    <TicketRow ticket={{ number: ticket.number, title: ticket.title, projectKey }} status={ticket.status} priority={ticket.priority} href="{resolve('/overview')}{openTicketQuery(ticket.number)}" />
+  </div>
+{/snippet}
+
+{#snippet closedLine(ticket: TicketOutline)}
+  <a class="closed-line" href="{resolve('/overview')}{openTicketQuery(ticket.number)}" data-fade={isFaded(ticket) ? "true" : undefined} data-closed-ticket={ticket.number} data-sveltekit-noscroll>
+    <span class="key">{projectKey}-{ticket.number}</span>
+    <span class="title"><CrossedOffText crossed>{ticket.title}</CrossedOffText></span>
+    {#if ticket.status.category === "cancelled"}
+      <StatusChip name={ticket.status.name} category="cancelled" />
+    {/if}
+  </a>
+{/snippet}
+
 <section class="group" aria-label={group.status.name}>
   <div class="group-head">
     <StatusChip name={group.status.name} category={group.status.category} />
@@ -80,37 +116,36 @@
     {/if}
   </div>
 
-  {#if distance === "tickets" && closed}
+  {#if holdsOpenTicket}
+    <div class="lines">
+      {#each group.tickets as ticket (ticket.number)}
+        {#if ticket.number === openTicketNumber}
+          {@render openTicket?.()}
+        {:else if isClosed(ticket)}
+          {@render closedLine(ticket)}
+        {:else}
+          {@render ticketLine(ticket)}
+        {/if}
+      {/each}
+    </div>
+  {:else if distance === "tickets" && closed}
     <div class="closed-lines" data-columns={group.tickets.length > 6 ? "2" : undefined}>
       {#each group.tickets as ticket (ticket.number)}
-        <a
-          class="closed-line"
-          href={resolve("/projects/[key]/tickets/[num]", { key: projectKey, num: String(ticket.number) })}
-          data-fade={isFaded(ticket) ? "true" : undefined}
-          data-closed-ticket={ticket.number}
-        >
-          <span class="key">{projectKey}-{ticket.number}</span>
-          <span class="title"><CrossedOffText crossed>{ticket.title}</CrossedOffText></span>
-          {#if ticket.status.category === "cancelled"}
-            <StatusChip name={ticket.status.name} category="cancelled" />
-          {/if}
-        </a>
+        {@render closedLine(ticket)}
       {/each}
     </div>
   {:else if distance === "tickets"}
     <div class="lines">
       {#each group.tickets as ticket (ticket.number)}
         <div class="line" data-fade={isFaded(ticket) ? "true" : undefined}>
-          <OverviewTicketRow {ticket} {projectKey} {statuses} {canEdit} {onstatuschange} />
+          <OverviewTicketRow {ticket} {projectKey} href="{resolve('/overview')}{openTicketQuery(ticket.number)}" {statuses} {canEdit} {onstatuschange} />
         </div>
       {/each}
     </div>
   {:else if inPlay}
     <div class="lines">
       {#each group.tickets as ticket (ticket.number)}
-        <div class="line" data-fade={isFaded(ticket) ? "true" : undefined}>
-          <TicketRow ticket={{ number: ticket.number, title: ticket.title, projectKey }} status={ticket.status} priority={ticket.priority} />
-        </div>
+        {@render ticketLine(ticket)}
       {/each}
     </div>
   {:else}
@@ -119,7 +154,7 @@
         <a
           class="cell tinted"
           style:--tint={`var(--colour-status-${ticket.status.category})`}
-          href={resolve("/projects/[key]/tickets/[num]", { key: projectKey, num: String(ticket.number) })}
+          href="{resolve('/overview')}{openTicketQuery(ticket.number)}"
           aria-label="{projectKey}-{ticket.number}, {ticket.title}, {ticket.status.name}"
           data-fade={isFaded(ticket) ? "true" : undefined}
           data-lit={isLit(ticket.number) ? "true" : undefined}
@@ -128,6 +163,7 @@
           onpointerleave={() => onpoint?.(null)}
           onfocus={() => onpoint?.(ticket.number)}
           onblur={() => onpoint?.(null)}
+          data-sveltekit-noscroll
         >
           {ticket.number}
         </a>

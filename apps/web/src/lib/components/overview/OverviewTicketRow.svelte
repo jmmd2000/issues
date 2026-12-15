@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { resolve } from "$app/paths";
   import type { Status, TicketOutline } from "@issues/api";
   import { formatAbsolute, timeAgo } from "$lib/time";
   import LabelChip from "$lib/components/tickets/LabelChip.svelte";
@@ -10,6 +9,8 @@
   interface OverviewTicketRowProps {
     ticket: TicketOutline;
     projectKey: string;
+    /** Where the key and title link to. */
+    href: string;
     /** The project's statuses, offered by the status picker. */
     statuses?: Status[];
     /** Whether the viewer may change the ticket's status. */
@@ -18,7 +19,7 @@
     onstatuschange?: (number: number, statusID: string) => Promise<boolean>;
   }
 
-  let { ticket, projectKey, statuses = [], canEdit = false, onstatuschange }: OverviewTicketRowProps = $props();
+  let { ticket, projectKey, href, statuses = [], canEdit = false, onstatuschange }: OverviewTicketRowProps = $props();
 
   let statusID = $derived(ticket.status.id);
   let saving = $state(false);
@@ -50,7 +51,8 @@
       <StatusChip name={ticket.status.name} category={ticket.status.category} />
     {/if}
   </span>
-  <a class="open" href={resolve("/projects/[key]/tickets/[num]", { key: projectKey, num: String(ticket.number) })}>
+  <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller builds href from resolve() plus a query string -->
+  <a class="open" {href} data-row-ticket={ticket.number} data-sveltekit-noscroll>
     <span class="key">{projectKey}-{ticket.number}</span>
     <span class="title">{ticket.title}</span>
   </a>
