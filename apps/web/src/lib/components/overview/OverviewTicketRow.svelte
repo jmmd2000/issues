@@ -35,7 +35,7 @@
   }
 </script>
 
-<div class="row">
+<div class="row" data-ticket={ticket.number}>
   <span class="status" data-status-ticket={ticket.number}>
     {#if canEdit}
       <StatusPicker
