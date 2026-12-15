@@ -4,7 +4,7 @@
   import type { AfterNavigate } from "@sveltejs/kit";
   import type { PageProps } from "./$types";
   import { sortProjects } from "$lib/homeProjects";
-  import { statusGroups } from "$lib/overviewGroups";
+  import { statusGroups, ticketFamily } from "$lib/overviewGroups";
   import { allProjects, overviewQuery, readOverviewAddress, stepBack, type OverviewAddress, type OverviewDistance } from "$lib/overviewAddress";
   import OverviewBand from "$lib/components/overview/OverviewBand.svelte";
   import OverviewGroup from "$lib/components/overview/OverviewGroup.svelte";
@@ -14,6 +14,12 @@
 
   const projects = $derived(sortProjects(data.projects, "recent"));
   const openGroups = $derived(data.openProject ? statusGroups(data.openProject.tickets) : []);
+  let pointedNumber = $state<number | null>(null);
+  const openTickets = $derived(data.openProject?.tickets ?? []);
+  const pointedTicket = $derived(openTickets.find(ticket => ticket.number === pointedNumber) ?? null);
+  const pointedParent = $derived(openTickets.find(ticket => ticket.number === pointedTicket?.parentNumber) ?? null);
+  const litNumbers = $derived(pointedTicket ? ticketFamily(openTickets, pointedTicket.number) : null);
+
   const openProjectName = $derived(data.openProject ? projects.find(project => project.key === data.openProject?.key)?.name : undefined);
 
   const address: OverviewAddress = $derived(data.openProject ? { distance: "project", projectKey: data.openProject.key } : allProjects);
@@ -90,7 +96,7 @@
           {#if open}
             <div class="groups">
               {#each openGroups as group (group.status.id)}
-                <OverviewGroup {group} projectKey={project.key} />
+                <OverviewGroup {group} projectKey={project.key} {pointedTicket} {pointedParent} {litNumbers} onpoint={number => (pointedNumber = number)} />
               {/each}
               {#if openGroups.length === 0}
                 <p class="empty">No tickets yet.</p>
