@@ -32,7 +32,7 @@ describe("OverviewBand", () => {
     await expect.element(screen.getByRole("link")).toHaveAttribute("href", "/overview?project=DOCS");
   });
 
-  it("leaves out the link and the tickets in play when the band is open", async () => {
+  it("links an open band back to all projects and leaves out the tickets in play", async () => {
     const project = makeHomeProject({
       key: "DOCS",
       statusCounts: { backlog: 0, active: 1, done: 0, cancelled: 0 },
@@ -41,7 +41,8 @@ describe("OverviewBand", () => {
 
     const screen = await render(OverviewBand, { project, open: true });
 
-    expect(screen.getByRole("link").elements()).toHaveLength(0);
+    await expect.element(screen.getByRole("link")).toHaveAttribute("href", "/overview");
+    await expect.element(screen.getByRole("link")).toHaveAttribute("aria-current", "true");
     expect(screen.getByText("DOCS-1").elements()).toHaveLength(0);
   });
 
