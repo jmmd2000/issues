@@ -10,16 +10,15 @@
   import type { Snippet } from "svelte";
   import type { HomeProject, ProjectSort } from "$lib/homeProjects";
   import { homeView } from "$lib/homeView.svelte";
+  import { homeViewCookie, type HomeViewName } from "$lib/homeViewCookie";
   import Button from "$lib/components/ui/Button.svelte";
   import SearchInput from "$lib/components/ui/SearchInput.svelte";
   import SegmentedControl, { type SegmentedOption } from "$lib/components/ui/SegmentedControl.svelte";
 
-  type ViewName = "list" | "overview";
-
   interface Props {
     projects: HomeProject[];
     signedIn: boolean;
-    view: ViewName;
+    view: HomeViewName;
     extraControls?: Snippet;
   }
 
@@ -31,7 +30,7 @@
     { value: "open", label: "Open" },
   ];
 
-  const viewOptions: SegmentedOption<ViewName>[] = [
+  const viewOptions: SegmentedOption<HomeViewName>[] = [
     { value: "list", label: "List", icon: List },
     { value: "overview", label: "Overview", icon: Rows3 },
   ];
@@ -46,7 +45,9 @@
     return `${projects.length} ${projectWord}, ${openTotal} open`;
   });
 
-  function chooseView(next: ViewName) {
+  function chooseView(next: HomeViewName) {
+    // The cookie is written before the navigation, so the home page's server load already sees the new choice.
+    document.cookie = homeViewCookie(next);
     const target = next === "list" ? resolve("/") : resolve("/overview");
     void goto(target, { replaceState: true, noScroll: true });
   }
