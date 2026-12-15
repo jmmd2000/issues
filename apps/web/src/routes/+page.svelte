@@ -2,20 +2,13 @@
   import { resolve } from "$app/paths";
   import { Plus } from "@lucide/svelte";
   import type { PageProps } from "./$types";
+  import { homeView } from "$lib/homeView.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import ActivityFeed from "$lib/components/projectDetail/ActivityFeed.svelte";
+  import HomeHeader from "$lib/components/HomeHeader.svelte";
   import ProjectLedger from "$lib/components/ProjectLedger.svelte";
 
   let { data }: PageProps = $props();
-
-  const projectCount = $derived(data.projects.length);
-  const openTotal = $derived(data.projects.reduce((sum, project) => sum + project.openCount, 0));
-
-  const summary = $derived.by(() => {
-    if (projectCount === 0) return null;
-    const projectWord = projectCount === 1 ? "project" : "projects";
-    return `${projectCount} ${projectWord}, ${openTotal} open`;
-  });
 </script>
 
 <svelte:head>
@@ -23,20 +16,7 @@
 </svelte:head>
 
 <div class="home">
-  <header class="title-row">
-    <div class="title-block">
-      <h1>Projects</h1>
-      {#if summary}
-        <p class="summary">{summary}</p>
-      {/if}
-    </div>
-    {#if data.user && data.projects.length > 0}
-      <Button href={resolve("/projects/new")}>
-        <Plus size={13} strokeWidth={4} />
-        New project
-      </Button>
-    {/if}
-  </header>
+  <HomeHeader projects={data.projects} signedIn={data.user !== null} view="list" />
 
   <div class="grid" class:single-column={!data.user && data.projects.length === 0}>
     <section class="projects" aria-labelledby="projects-heading">
@@ -59,7 +39,7 @@
           {/if}
         </div>
       {:else}
-        <ProjectLedger projects={data.projects} />
+        <ProjectLedger projects={data.projects} query={homeView.query} sort={homeView.sort} />
       {/if}
     </section>
 
@@ -86,32 +66,7 @@
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
-  }
-
-  .title-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 1rem;
-  }
-
-  .title-block {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-
-  h1 {
-    font-size: 1.3em;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    line-height: 1.2;
-  }
-
-  .summary {
-    font-size: 0.95rem;
-    color: var(--colour-muted);
+    gap: 0.75rem;
   }
 
   .grid {

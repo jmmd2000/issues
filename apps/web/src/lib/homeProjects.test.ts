@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { makeHomeProject, makeLockedProject } from "$lib/test-utils/fixtures";
-import { filterProjects, sortProjects } from "./homeProjects";
+import { filterProjects, filterProjectsKeepingOpen, sortProjects } from "./homeProjects";
 
 const docs = makeHomeProject({
   id: "1",
@@ -36,6 +36,25 @@ describe("filterProjects", () => {
 
   it("returns nothing when no project matches", () => {
     expect(filterProjects(projects, "zzz")).toEqual([]);
+  });
+});
+
+describe("filterProjectsKeepingOpen", () => {
+  it("keeps the open project when the filter would hide it", () => {
+    expect(filterProjectsKeepingOpen(projects, "dash", "IDLE")).toEqual([dash, idle]);
+  });
+
+  it("lists the open project once when it matches the filter", () => {
+    expect(filterProjectsKeepingOpen(projects, "dash", "DASH")).toEqual([dash]);
+  });
+
+  it("returns only the matches when no project is open or the open key is unknown", () => {
+    expect(filterProjectsKeepingOpen(projects, "dash", null)).toEqual([dash]);
+    expect(filterProjectsKeepingOpen(projects, "dash", "NOPE")).toEqual([dash]);
+  });
+
+  it("lets the sort put the kept project in its place", () => {
+    expect(sortProjects(filterProjectsKeepingOpen(projects, "dash", "DOCS"), "name")).toEqual([docs, dash]);
   });
 });
 

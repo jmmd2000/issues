@@ -4,18 +4,20 @@
   import { page } from "$app/state";
   import type { AfterNavigate } from "@sveltejs/kit";
   import type { PageProps } from "./$types";
-  import { sortProjects } from "$lib/homeProjects";
+  import { filterProjectsKeepingOpen, sortProjects } from "$lib/homeProjects";
+  import { homeView } from "$lib/homeView.svelte";
   import { morphOverview } from "$lib/overviewMorph";
   import { allProjects, overviewQuery, readOverviewAddress, stepBack, type OverviewAddress, type OverviewDistance } from "$lib/overviewAddress";
+  import HomeHeader from "$lib/components/HomeHeader.svelte";
   import OverviewBand from "$lib/components/overview/OverviewBand.svelte";
   import OverviewProject from "$lib/components/overview/OverviewProject.svelte";
   import SegmentedControl, { type SegmentedOption } from "$lib/components/ui/SegmentedControl.svelte";
 
   let { data }: PageProps = $props();
 
-  const projects = $derived(sortProjects(data.projects, "recent"));
+  const visibleProjects = $derived(sortProjects(filterProjectsKeepingOpen(data.projects, homeView.query, data.openProject?.key ?? null), homeView.sort));
 
-  const openProjectName = $derived(data.openProject ? projects.find(project => project.key === data.openProject?.key)?.name : undefined);
+  const openProjectName = $derived(data.openProject ? data.projects.find(project => project.key === data.openProject?.key)?.name : undefined);
 
   const address: OverviewAddress = $derived(
     data.openProject
@@ -133,18 +135,19 @@
 </svelte:head>
 
 <div class="overview">
-  <header class="head">
-    <h1>Overview</h1>
-    {#if projects.length > 0}
+  <HomeHeader projects={data.projects} signedIn view="overview">
+    {#snippet extraControls()}
       <SegmentedControl options={distanceOptions} value={address.distance} label="Distance" size="sm" onchange={chooseDistance} />
-    {/if}
-  </header>
+    {/snippet}
+  </HomeHeader>
 
-  {#if projects.length === 0}
+  {#if data.projects.length === 0}
     <p class="empty">No projects yet.</p>
+  {:else if visibleProjects.length === 0}
+    <p class="no-match">No project matches that filter.</p>
   {:else}
     <div class="project-list">
-      {#each projects as project (project.id)}
+      {#each visibleProjects as project (project.id)}
         {@const open = data.openProject?.key === project.key}
         <div class="project" id="project-{project.key}">
           <OverviewBand {project} {open} />
@@ -175,22 +178,7 @@
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
-  }
-
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
     gap: 0.75rem;
-  }
-
-  h1 {
-    font-size: 1.3em;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    line-height: 1.2;
   }
 
   .project-list {
@@ -204,5 +192,11 @@
 
   .empty {
     color: var(--colour-muted);
+  }
+
+  .no-match {
+    padding: 1rem 0;
+    color: var(--colour-muted);
+    font-size: 0.875rem;
   }
 </style>

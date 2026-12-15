@@ -3,20 +3,8 @@
   import { Globe2, Lock } from "@lucide/svelte";
   import { filterProjects, projectStack, sortProjects, type HomeProject, type ProjectSort } from "$lib/homeProjects";
   import { timeAgo } from "$lib/time";
-  import SearchInput from "$lib/components/ui/SearchInput.svelte";
-  import SegmentedControl, { type SegmentedOption } from "$lib/components/ui/SegmentedControl.svelte";
 
-  let { projects }: { projects: HomeProject[] } = $props();
-
-  const sortOptions: SegmentedOption<ProjectSort>[] = [
-    { value: "recent", label: "Recent" },
-    { value: "name", label: "Name" },
-    { value: "open", label: "Open" },
-  ];
-
-  let query = $state("");
-  let sort = $state<ProjectSort>("recent");
-  let filterInput: HTMLInputElement | null = $state(null);
+  let { projects, query, sort }: { projects: HomeProject[]; query: string; sort: ProjectSort } = $props();
 
   const visibleProjects = $derived(sortProjects(filterProjects(projects, query), sort));
 
@@ -24,17 +12,7 @@
   function isPublic(project: HomeProject) {
     return "visibility" in project ? project.visibility === "public" : true;
   }
-
-  function handleKeydown(event: KeyboardEvent) {
-    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = event.target as HTMLElement;
-    if (target.closest("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
-    event.preventDefault();
-    filterInput?.focus();
-  }
 </script>
-
-<svelte:window onkeydown={handleKeydown} />
 
 {#snippet rowContent(project: HomeProject)}
   {@const stack = projectStack(project)}
@@ -62,16 +40,6 @@
 {/snippet}
 
 <div>
-  <div class="tools">
-    <div class="filter">
-      <SearchInput bind:value={query} bind:inputElement={filterInput} placeholder="Filter projects" shortcut="/" />
-    </div>
-    <div class="sort">
-      <span>Sort</span>
-      <SegmentedControl bind:value={sort} options={sortOptions} label="Sort projects" size="sm" />
-    </div>
-  </div>
-
   {#if visibleProjects.length === 0}
     <p class="no-match">No project matches that filter.</p>
   {:else}
@@ -90,28 +58,6 @@
 </div>
 
 <style>
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 0.75rem;
-  }
-
-  .filter {
-    flex: 1 1 14rem;
-    max-width: 20rem;
-  }
-
-  .sort {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-left: auto;
-    color: var(--colour-muted);
-    font-size: 0.8rem;
-  }
-
   .ledger {
     list-style: none;
     padding: 0;
@@ -273,10 +219,6 @@
       display: flex;
       align-items: baseline;
       gap: 0.75rem;
-    }
-
-    .sort {
-      margin-left: 0;
     }
   }
 </style>
