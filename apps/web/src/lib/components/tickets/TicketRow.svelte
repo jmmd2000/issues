@@ -15,9 +15,13 @@
     trailing?: Snippet;
     /** When provided, the row body becomes a button that calls this handler. Otherwise it renders as a link to the ticket detail page. */
     onclick?: () => void;
+    /** Where the row's link goes in place of the ticket detail page. */
+    href?: string;
   }
 
-  let { ticket, status, priority, assignee, trailing, onclick }: TicketRowProps = $props();
+  let { ticket, status, priority, assignee, trailing, onclick, href }: TicketRowProps = $props();
+
+  const linkHref = $derived(href ?? resolve("/projects/[key]/tickets/[num]", { key: ticket.projectKey, num: String(ticket.number) }));
 </script>
 
 {#snippet body()}
@@ -40,7 +44,8 @@
       {@render body()}
     </button>
   {:else}
-    <a class="ticket-target" href={resolve("/projects/[key]/tickets/[num]", { key: ticket.projectKey, num: String(ticket.number) })} title={ticket.title}>
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- linkHref is resolve() of the ticket page, or an href the caller built with resolve() -->
+    <a class="ticket-target" href={linkHref} title={ticket.title}>
       {@render body()}
     </a>
   {/if}

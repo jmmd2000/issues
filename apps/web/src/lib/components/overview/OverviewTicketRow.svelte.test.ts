@@ -17,13 +17,13 @@ const ticket: TicketOutline = {
 
 describe("OverviewTicketRow", () => {
   it("gives a viewer who may not edit no way to change the status", async () => {
-    const screen = await render(OverviewTicketRow, { ticket, projectKey: "DOCS", statuses: [todo], canEdit: false });
+    const screen = await render(OverviewTicketRow, { ticket, projectKey: "DOCS", href: "/overview?project=DOCS&ticket=1", statuses: [todo], canEdit: false });
 
     expect(screen.container.querySelector("button")).toBeNull();
   });
 
   it("gives an editor a status picker", async () => {
-    const screen = await render(OverviewTicketRow, { ticket, projectKey: "DOCS", statuses: [todo], canEdit: true });
+    const screen = await render(OverviewTicketRow, { ticket, projectKey: "DOCS", href: "/overview?project=DOCS&ticket=1", statuses: [todo], canEdit: true });
 
     await expect.element(screen.getByRole("button", { name: /DOCS-1/ })).toBeVisible();
   });
