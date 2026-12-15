@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import type { AfterNavigate } from "@sveltejs/kit";
   import type { PageProps } from "./$types";
   import { sortProjects } from "$lib/homeProjects";
@@ -8,6 +9,7 @@
   import { allProjects, overviewQuery, readOverviewAddress, stepBack, type OverviewAddress, type OverviewDistance } from "$lib/overviewAddress";
   import OverviewBand from "$lib/components/overview/OverviewBand.svelte";
   import OverviewGroup from "$lib/components/overview/OverviewGroup.svelte";
+  import OverviewLabelToggles from "$lib/components/overview/OverviewLabelToggles.svelte";
   import SegmentedControl, { type SegmentedOption } from "$lib/components/ui/SegmentedControl.svelte";
 
   let { data }: PageProps = $props();
@@ -22,7 +24,7 @@
 
   const openProjectName = $derived(data.openProject ? projects.find(project => project.key === data.openProject?.key)?.name : undefined);
 
-  const address: OverviewAddress = $derived(data.openProject ? { distance: "project", projectKey: data.openProject.key } : allProjects);
+  const address: OverviewAddress = $derived(data.openProject ? { distance: "project", projectKey: data.openProject.key, label: page.url.searchParams.get("label") || null } : allProjects);
 
   const distanceOptions: SegmentedOption<OverviewDistance>[] = $derived.by(() => {
     const options: SegmentedOption<OverviewDistance>[] = [{ value: "projects", label: "All projects" }];
@@ -95,8 +97,9 @@
           <OverviewBand {project} {open} />
           {#if open}
             <div class="groups">
+              <OverviewLabelToggles tickets={openTickets} {address} />
               {#each openGroups as group (group.status.id)}
-                <OverviewGroup {group} projectKey={project.key} {pointedTicket} {pointedParent} {litNumbers} onpoint={number => (pointedNumber = number)} />
+                <OverviewGroup {group} projectKey={project.key} {pointedTicket} {pointedParent} {litNumbers} highlightLabel={address.label} onpoint={number => (pointedNumber = number)} />
               {/each}
               {#if openGroups.length === 0}
                 <p class="empty">No tickets yet.</p>

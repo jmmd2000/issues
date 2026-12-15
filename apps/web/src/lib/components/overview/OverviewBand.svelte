@@ -43,7 +43,7 @@
   {#if open}
     <a class="band open" href={resolve("/overview")} aria-current="true" data-band={project.key} data-sveltekit-noscroll>{@render details()}</a>
   {:else}
-    <a class="band" href="{resolve('/overview')}{overviewQuery({ distance: 'project', projectKey: project.key })}" data-band={project.key} data-sveltekit-noscroll>{@render details()}</a>
+    <a class="band" href="{resolve('/overview')}{overviewQuery({ distance: 'project', projectKey: project.key, label: null })}" data-band={project.key} data-sveltekit-noscroll>{@render details()}</a>
   {/if}
 {:else}
   <section class="band locked" aria-label={project.name}>
