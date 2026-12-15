@@ -1,10 +1,13 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import type { TicketOutline } from "@issues/api";
+  import type { Status, TicketOutline } from "@issues/api";
+  import type { OverviewDistance } from "$lib/overviewAddress";
   import type { StatusGroup } from "$lib/overviewGroups";
+  import CrossedOffText from "$lib/components/tickets/CrossedOffText.svelte";
   import PriorityChip from "$lib/components/tickets/PriorityChip.svelte";
   import StatusChip from "$lib/components/tickets/StatusChip.svelte";
   import TicketRow from "$lib/components/tickets/TicketRow.svelte";
+  import OverviewTicketRow from "./OverviewTicketRow.svelte";
 
   interface OverviewGroupProps {
     group: StatusGroup;
@@ -18,11 +21,31 @@
     /** The label chosen in the label toggles. Tickets without it fade. */
     highlightLabel?: string | null;
     onpoint?: (number: number | null) => void;
+    /** The project distance draws cells and lines. The tickets distance draws rows for open tickets and lines for closed ones. */
+    distance?: Extract<OverviewDistance, "project" | "tickets">;
+    /** The project's statuses, for the status picker at the tickets distance. */
+    statuses?: Status[];
+    /** Whether the viewer may change a ticket's status at the tickets distance. */
+    canEdit?: boolean;
+    onstatuschange?: (number: number, statusID: string) => Promise<boolean>;
   }
 
-  let { group, projectKey, pointedTicket = null, pointedParent = null, litNumbers = null, highlightLabel = null, onpoint }: OverviewGroupProps = $props();
+  let {
+    group,
+    projectKey,
+    pointedTicket = null,
+    pointedParent = null,
+    litNumbers = null,
+    highlightLabel = null,
+    onpoint,
+    distance = "project",
+    statuses = [],
+    canEdit = false,
+    onstatuschange,
+  }: OverviewGroupProps = $props();
 
   const inPlay = $derived(group.status.category === "active");
+  const closed = $derived(group.status.category === "done" || group.status.category === "cancelled");
   const readoutTicket = $derived(pointedTicket?.status.id === group.status.id ? pointedTicket : null);
 
   function isLit(number: number) {
@@ -57,7 +80,32 @@
     {/if}
   </div>
 
-  {#if inPlay}
+  {#if distance === "tickets" && closed}
+    <div class="closed-lines" data-columns={group.tickets.length > 6 ? "2" : undefined}>
+      {#each group.tickets as ticket (ticket.number)}
+        <a
+          class="closed-line"
+          href={resolve("/projects/[key]/tickets/[num]", { key: projectKey, num: String(ticket.number) })}
+          data-fade={isFaded(ticket) ? "true" : undefined}
+          data-closed-ticket={ticket.number}
+        >
+          <span class="key">{projectKey}-{ticket.number}</span>
+          <span class="title"><CrossedOffText crossed>{ticket.title}</CrossedOffText></span>
+          {#if ticket.status.category === "cancelled"}
+            <StatusChip name={ticket.status.name} category="cancelled" />
+          {/if}
+        </a>
+      {/each}
+    </div>
+  {:else if distance === "tickets"}
+    <div class="lines">
+      {#each group.tickets as ticket (ticket.number)}
+        <div class="line" data-fade={isFaded(ticket) ? "true" : undefined}>
+          <OverviewTicketRow {ticket} {projectKey} {statuses} {canEdit} {onstatuschange} />
+        </div>
+      {/each}
+    </div>
+  {:else if inPlay}
     <div class="lines">
       {#each group.tickets as ticket (ticket.number)}
         <div class="line" data-fade={isFaded(ticket) ? "true" : undefined}>
@@ -148,7 +196,8 @@
   }
 
   .line,
-  .cell {
+  .cell,
+  .closed-line {
     transition: opacity var(--motion-fast) var(--ease-out-quart);
 
     &[data-fade="true"] {
@@ -164,6 +213,52 @@
     display: grid;
     gap: 2px;
     min-width: 0;
+  }
+
+  .closed-lines {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+
+    @media (min-width: 50rem) {
+      &[data-columns="2"] {
+        display: block;
+        column-count: 2;
+        column-gap: 2rem;
+      }
+    }
+  }
+
+  .closed-line {
+    display: grid;
+    grid-template-columns: minmax(5rem, auto) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    padding: 0.4rem 0.5rem;
+    border-radius: var(--border-radius-inner);
+    color: inherit;
+    text-decoration: none;
+    break-inside: avoid;
+
+    &:hover {
+      background: var(--colour-bg-hover);
+    }
+
+    & .key {
+      color: var(--accent-base);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    & .title {
+      overflow: hidden;
+      font-size: 0.9rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 
   .cells {

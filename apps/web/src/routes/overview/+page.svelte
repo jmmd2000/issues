@@ -5,35 +5,34 @@
   import type { AfterNavigate } from "@sveltejs/kit";
   import type { PageProps } from "./$types";
   import { sortProjects } from "$lib/homeProjects";
-  import { statusGroups, ticketFamily } from "$lib/overviewGroups";
   import { allProjects, overviewQuery, readOverviewAddress, stepBack, type OverviewAddress, type OverviewDistance } from "$lib/overviewAddress";
   import OverviewBand from "$lib/components/overview/OverviewBand.svelte";
-  import OverviewGroup from "$lib/components/overview/OverviewGroup.svelte";
-  import OverviewLabelToggles from "$lib/components/overview/OverviewLabelToggles.svelte";
+  import OverviewProject from "$lib/components/overview/OverviewProject.svelte";
   import SegmentedControl, { type SegmentedOption } from "$lib/components/ui/SegmentedControl.svelte";
 
   let { data }: PageProps = $props();
 
   const projects = $derived(sortProjects(data.projects, "recent"));
-  const openGroups = $derived(data.openProject ? statusGroups(data.openProject.tickets) : []);
-  let pointedNumber = $state<number | null>(null);
-  const openTickets = $derived(data.openProject?.tickets ?? []);
-  const pointedTicket = $derived(openTickets.find(ticket => ticket.number === pointedNumber) ?? null);
-  const pointedParent = $derived(openTickets.find(ticket => ticket.number === pointedTicket?.parentNumber) ?? null);
-  const litNumbers = $derived(pointedTicket ? ticketFamily(openTickets, pointedTicket.number) : null);
 
   const openProjectName = $derived(data.openProject ? projects.find(project => project.key === data.openProject?.key)?.name : undefined);
 
-  const address: OverviewAddress = $derived(data.openProject ? { distance: "project", projectKey: data.openProject.key, label: page.url.searchParams.get("label") || null } : allProjects);
+  const address: OverviewAddress = $derived(
+    data.openProject ? { distance: data.openProject.distance, projectKey: data.openProject.key, label: page.url.searchParams.get("label") || null } : allProjects
+  );
+
+  /** The distances from furthest to closest. */
+  const distanceOrder: OverviewDistance[] = ["projects", "project", "tickets"];
 
   const distanceOptions: SegmentedOption<OverviewDistance>[] = $derived.by(() => {
     const options: SegmentedOption<OverviewDistance>[] = [{ value: "projects", label: "All projects" }];
-    if (openProjectName) options.push({ value: "project", label: openProjectName });
+    if (!openProjectName) return options;
+    options.push({ value: "project", label: openProjectName }, { value: "tickets", label: "Tickets" });
     return options;
   });
 
   function chooseDistance(distance: OverviewDistance) {
-    if (distance === "projects") void goto(resolve("/overview"), { noScroll: true });
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the href is resolve() plus a query string
+    void goto(`${resolve("/overview")}${overviewQuery({ ...address, distance })}`, { noScroll: true, keepFocus: true });
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -65,7 +64,9 @@
       return;
     }
 
-    if (!fromAddress?.projectKey || toAddress.distance !== "projects") return;
+    if (!fromAddress?.projectKey) return;
+    const steppedBack = distanceOrder.indexOf(toAddress.distance) < distanceOrder.indexOf(fromAddress.distance);
+    if (!steppedBack) return;
     const band = document.querySelector<HTMLElement>(`[data-band="${fromAddress.projectKey}"]`);
     if (!band) return;
     band.focus({ preventScroll: true });
@@ -95,16 +96,8 @@
         {@const open = data.openProject?.key === project.key}
         <div class="project" id="project-{project.key}">
           <OverviewBand {project} {open} />
-          {#if open}
-            <div class="groups">
-              <OverviewLabelToggles tickets={openTickets} {address} />
-              {#each openGroups as group (group.status.id)}
-                <OverviewGroup {group} projectKey={project.key} {pointedTicket} {pointedParent} {litNumbers} highlightLabel={address.label} onpoint={number => (pointedNumber = number)} />
-              {/each}
-              {#if openGroups.length === 0}
-                <p class="empty">No tickets yet.</p>
-              {/if}
-            </div>
+          {#if open && data.openProject}
+            <OverviewProject projectKey={project.key} tickets={data.openProject.tickets} {address} statuses={data.openProject.statuses} canEdit={data.openProject.canEdit} />
           {/if}
         </div>
       {/each}
@@ -143,16 +136,6 @@
 
   .project {
     min-width: 0;
-  }
-
-  .groups {
-    display: grid;
-    gap: 2rem;
-    padding: 1.5rem 0.25rem 1.5rem;
-
-    & :global(a) {
-      scroll-margin-top: 5rem;
-    }
   }
 
   .empty {

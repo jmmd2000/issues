@@ -1,5 +1,5 @@
-/** How close the overview is: every project, or one project's tickets. */
-export type OverviewDistance = "projects" | "project";
+/** How close the overview is: every project, one project's tickets as cells, or one project's tickets as rows. */
+export type OverviewDistance = "projects" | "project" | "tickets";
 
 /** Where the user is on the overview, as the URL holds it. */
 export interface OverviewAddress {
@@ -12,23 +12,29 @@ export interface OverviewAddress {
 /** The address at the distance of all projects. */
 export const allProjects: OverviewAddress = { distance: "projects", projectKey: null, label: null };
 
-/** Reads the overview address from a URL's query. An empty or missing `project` means all projects, which has no label. */
+/**
+ * Reads the overview address from a URL's query. An empty or missing `project` means all projects, which has no label.
+ * `distance=tickets` counts only when a project is set.
+ */
 export function readOverviewAddress(searchParams: URLSearchParams): OverviewAddress {
   const projectKey = searchParams.get("project");
   if (!projectKey) return allProjects;
-  return { distance: "project", projectKey, label: searchParams.get("label") || null };
+  const distance = searchParams.get("distance") === "tickets" ? "tickets" : "project";
+  return { distance, projectKey, label: searchParams.get("label") || null };
 }
 
 /** Builds the query string for an address, to follow `resolve("/overview")`. All projects has no query. */
 export function overviewQuery(address: OverviewAddress): string {
   if (address.distance === "projects" || !address.projectKey) return "";
   const params = new URLSearchParams({ project: address.projectKey });
+  if (address.distance === "tickets") params.set("distance", "tickets");
   if (address.label) params.set("label", address.label);
   return `?${params.toString()}`;
 }
 
-/** Returns the address one distance further out. All projects is the furthest distance. */
+/** Returns the address one distance further out. The label stays at the project distance. All projects is the furthest distance. */
 export function stepBack(address: OverviewAddress): OverviewAddress {
+  if (address.distance === "tickets") return { ...address, distance: "project" };
   if (address.distance === "project") return allProjects;
   return address;
 }
