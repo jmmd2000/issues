@@ -33,4 +33,14 @@ describe("OverviewGroup", () => {
 
     await expect.element(screen.getByRole("link", { name: /DOCS-2,/ })).not.toHaveAttribute("data-fade");
   });
+
+  it("fades the cells without the highlighted label", async () => {
+    const bug = { id: "bug", name: "Bug", colour: "#ff0000" };
+    const tickets = [{ ...makeTicket(1), labels: [bug] }, makeTicket(2)];
+
+    const screen = await render(OverviewGroup, { group: { status: todo, tickets }, projectKey: "DOCS", highlightLabel: "Bug" });
+
+    await expect.element(screen.getByRole("link", { name: /DOCS-1,/ })).not.toHaveAttribute("data-fade");
+    await expect.element(screen.getByRole("link", { name: /DOCS-2,/ })).toHaveAttribute("data-fade", "true");
+  });
 });
