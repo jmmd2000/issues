@@ -160,7 +160,7 @@ export type TicketChild = Jsonified<Pick<TicketRow, "id" | "number" | "title" | 
 
 /** A ticket in short form, for drawing every ticket of a project at once. */
 export type TicketOutline = Jsonified<Pick<TicketRow, "number" | "title" | "priority" | "updatedAt">> & {
-  status: { id: string; name: string; category: StatusCategory };
+  status: { id: string; name: string; category: StatusCategory; position: number };
   labels: Pick<Label, "id" | "name" | "colour">[];
   /** Null when the ticket has no parent, or its parent is in the trash or hidden from the viewer. */
   parentNumber: number | null;

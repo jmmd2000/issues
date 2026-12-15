@@ -134,7 +134,7 @@ export class TicketListing {
           priority: tickets.priority,
           parentTicketID: tickets.parentTicketID,
           updatedAt: tickets.updatedAt,
-          status: { id: statuses.id, name: statuses.name, category: statuses.category },
+          status: { id: statuses.id, name: statuses.name, category: statuses.category, position: statuses.position },
         })
         .from(tickets)
         .innerJoin(statuses, eq(tickets.statusID, statuses.id))
