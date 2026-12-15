@@ -1,11 +1,12 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import type { HomeProject } from "$lib/homeProjects";
+  import { overviewQuery } from "$lib/overviewAddress";
   import { formatAbsolute, timeAgo } from "$lib/time";
   import StatusChip from "$lib/components/tickets/StatusChip.svelte";
   import StatusBar from "./StatusBar.svelte";
 
-  /** `open` marks the project whose tickets show under its band. A closed band links to that view. */
+  /** `open` marks the project whose tickets show under its band. A closed band opens that project, and the open band steps back to all projects. */
   let { project, open = false }: { project: HomeProject; open?: boolean } = $props();
 
   const shownTicketCount = 2;
@@ -40,9 +41,9 @@
   {/snippet}
 
   {#if open}
-    <section class="band open" aria-label={project.name} aria-current="true">{@render details()}</section>
+    <a class="band open" href={resolve("/overview")} aria-current="true" data-band={project.key} data-sveltekit-noscroll>{@render details()}</a>
   {:else}
-    <a class="band" href="{resolve('/overview')}?project={project.key}" data-sveltekit-noscroll>{@render details()}</a>
+    <a class="band" href="{resolve('/overview')}{overviewQuery({ distance: 'project', projectKey: project.key })}" data-band={project.key} data-sveltekit-noscroll>{@render details()}</a>
   {/if}
 {:else}
   <section class="band locked" aria-label={project.name}>
@@ -64,6 +65,7 @@
     border-radius: var(--border-radius-outer);
     color: inherit;
     text-decoration: none;
+    scroll-margin-block: 0.5rem;
   }
 
   a.band:hover {
