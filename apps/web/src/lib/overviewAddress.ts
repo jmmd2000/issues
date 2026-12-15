@@ -5,26 +5,35 @@ export type OverviewDistance = "projects" | "project";
 export interface OverviewAddress {
   distance: OverviewDistance;
   projectKey: string | null;
+  /** The label whose tickets stay at full strength in the open project. */
+  label: string | null;
 }
 
 /** The address at the distance of all projects. */
-export const allProjects: OverviewAddress = { distance: "projects", projectKey: null };
+export const allProjects: OverviewAddress = { distance: "projects", projectKey: null, label: null };
 
-/** Reads the overview address from a URL's query. An empty or missing `project` means all projects. */
+/** Reads the overview address from a URL's query. An empty or missing `project` means all projects, which has no label. */
 export function readOverviewAddress(searchParams: URLSearchParams): OverviewAddress {
   const projectKey = searchParams.get("project");
   if (!projectKey) return allProjects;
-  return { distance: "project", projectKey };
+  return { distance: "project", projectKey, label: searchParams.get("label") || null };
 }
 
 /** Builds the query string for an address, to follow `resolve("/overview")`. All projects has no query. */
 export function overviewQuery(address: OverviewAddress): string {
   if (address.distance === "projects" || !address.projectKey) return "";
-  return `?project=${encodeURIComponent(address.projectKey)}`;
+  const params = new URLSearchParams({ project: address.projectKey });
+  if (address.label) params.set("label", address.label);
+  return `?${params.toString()}`;
 }
 
 /** Returns the address one distance further out. All projects is the furthest distance. */
 export function stepBack(address: OverviewAddress): OverviewAddress {
   if (address.distance === "project") return allProjects;
   return address;
+}
+
+/** Returns the address with the label chosen, or cleared when it is already the chosen one. */
+export function toggleLabel(address: OverviewAddress, label: string): OverviewAddress {
+  return { ...address, label: address.label === label ? null : label };
 }

@@ -15,10 +15,12 @@
     pointedParent?: TicketOutline | null;
     /** The tickets that stay at full strength while a cell is pointed at. Null fades nothing. */
     litNumbers?: Set<number> | null;
+    /** The label chosen in the label toggles. Tickets without it fade. */
+    highlightLabel?: string | null;
     onpoint?: (number: number | null) => void;
   }
 
-  let { group, projectKey, pointedTicket = null, pointedParent = null, litNumbers = null, onpoint }: OverviewGroupProps = $props();
+  let { group, projectKey, pointedTicket = null, pointedParent = null, litNumbers = null, highlightLabel = null, onpoint }: OverviewGroupProps = $props();
 
   const inPlay = $derived(group.status.category === "active");
   const readoutTicket = $derived(pointedTicket?.status.id === group.status.id ? pointedTicket : null);
@@ -27,8 +29,10 @@
     return litNumbers?.has(number) ?? false;
   }
 
-  function isFaded(number: number) {
-    return litNumbers !== null && !litNumbers.has(number);
+  function isFaded(ticket: TicketOutline) {
+    if (litNumbers !== null && !litNumbers.has(ticket.number)) return true;
+    if (highlightLabel === null) return false;
+    return !ticket.labels.some(label => label.name === highlightLabel);
   }
 
   function pointWithPointer(event: PointerEvent, number: number) {
@@ -56,7 +60,7 @@
   {#if inPlay}
     <div class="lines">
       {#each group.tickets as ticket (ticket.number)}
-        <div class="line" data-fade={isFaded(ticket.number) ? "true" : undefined}>
+        <div class="line" data-fade={isFaded(ticket) ? "true" : undefined}>
           <TicketRow ticket={{ number: ticket.number, title: ticket.title, projectKey }} status={ticket.status} priority={ticket.priority} />
         </div>
       {/each}
@@ -69,7 +73,7 @@
           style:--tint={`var(--colour-status-${ticket.status.category})`}
           href={resolve("/projects/[key]/tickets/[num]", { key: projectKey, num: String(ticket.number) })}
           aria-label="{projectKey}-{ticket.number}, {ticket.title}, {ticket.status.name}"
-          data-fade={isFaded(ticket.number) ? "true" : undefined}
+          data-fade={isFaded(ticket) ? "true" : undefined}
           data-lit={isLit(ticket.number) ? "true" : undefined}
           data-hovered={pointedTicket?.number === ticket.number ? "true" : undefined}
           onpointerenter={event => pointWithPointer(event, ticket.number)}
