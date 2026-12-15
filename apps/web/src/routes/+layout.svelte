@@ -3,7 +3,7 @@
   import "$lib/../app.css";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { Rows3, Search } from "@lucide/svelte";
+  import { Search } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import type { LayoutProps } from "./$types";
   import favicon from "$lib/assets/favicon.svg";
@@ -29,13 +29,6 @@
       <img src={favicon} alt="" width="24" height="24" />
       <a href={resolve("/")}>Issues</a>
     </span>
-
-    {#if data.user}
-      <a class="nav-link" href={resolve("/overview")}>
-        <Rows3 size={14} strokeWidth={2.4} />
-        <span class="nav-label">Overview</span>
-      </a>
-    {/if}
 
     <a class="nav-link" href={resolve("/search")}>
       <Search size={14} strokeWidth={2.4} />

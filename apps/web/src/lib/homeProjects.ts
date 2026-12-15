@@ -15,6 +15,15 @@ export function filterProjects(projects: HomeProject[], query: string): HomeProj
   return projects.filter(project => [project.key, project.name, project.description ?? "", ...projectStack(project)].some(text => text.toLowerCase().includes(needle)));
 }
 
+/** Returns the projects that match the filter, plus the open project even when the filter would hide it. */
+export function filterProjectsKeepingOpen(projects: HomeProject[], query: string, openKey: string | null): HomeProject[] {
+  const matches = filterProjects(projects, query);
+  if (!openKey || matches.some(project => project.key === openKey)) return matches;
+  const openProject = projects.find(project => project.key === openKey);
+  if (!openProject) return matches;
+  return [...matches, openProject];
+}
+
 function byName(first: HomeProject, second: HomeProject) {
   return first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
 }
