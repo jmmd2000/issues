@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { createRawSnippet } from "svelte";
 import { render } from "vitest-browser-svelte";
 import type { TicketOutline } from "@issues/api";
 import OverviewGroup from "./OverviewGroup.svelte";
@@ -57,5 +58,25 @@ describe("OverviewGroup", () => {
     const closedScreen = await render(OverviewGroup, { group: { status: done, tickets: closedTickets }, projectKey: "DOCS", distance: "tickets", canEdit: true });
     expect(closedScreen.container.querySelectorAll("button")).toHaveLength(0);
     expect(closedScreen.container.querySelectorAll("a")).toHaveLength(2);
+  });
+
+  it("draws the other tickets around the open ticket as lines, and leaves other groups as cells", async () => {
+    const openTicket = createRawSnippet(() => ({ render: () => "<article data-testid='open-ticket'></article>" }));
+
+    const holdingScreen = await render(OverviewGroup, {
+      group: { status: todo, tickets: [makeTicket(1), makeTicket(2), makeTicket(3)] },
+      projectKey: "DOCS",
+      distance: "ticket",
+      openTicketNumber: 2,
+      openTicket,
+    });
+    await expect.element(holdingScreen.getByTestId("open-ticket")).toBeInTheDocument();
+    expect(holdingScreen.container.querySelectorAll("a")).toHaveLength(2);
+    expect(holdingScreen.container.querySelectorAll("a[aria-label]")).toHaveLength(0);
+    for (const link of holdingScreen.container.querySelectorAll("a")) expect(link.getAttribute("href")).toMatch(/ticket=[13]/);
+
+    const otherScreen = await render(OverviewGroup, { group: { status: todo, tickets: [makeTicket(4), makeTicket(5)] }, projectKey: "DOCS", distance: "ticket", openTicketNumber: 2, openTicket });
+    await expect.element(otherScreen.getByRole("link", { name: /DOCS-4,/ })).toBeVisible();
+    expect(otherScreen.container.querySelector("[data-testid='open-ticket']")).toBeNull();
   });
 });

@@ -13,4 +13,10 @@ describe("TicketRow", () => {
     const link = screen.getByRole("link");
     await expect.element(link).toHaveAttribute("href", "/projects/TEST/tickets/12");
   });
+
+  it("links to the given address in place of the ticket detail page", async () => {
+    const screen = await render(TicketRow, { ...baseProps, href: "/overview?project=TEST&ticket=12" });
+    const link = screen.getByRole("link");
+    await expect.element(link).toHaveAttribute("href", "/overview?project=TEST&ticket=12");
+  });
 });
