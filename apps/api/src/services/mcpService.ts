@@ -116,7 +116,7 @@ export type McpPatchInput = {
   parentTicketRef?: string | null;
 };
 
-type ProjectContext = { id: string; key: string };
+type ProjectContext = { id: string; key: string; visibility: "public" | "private" };
 type TicketContext = { ticketID: string; project: ProjectContext; number: number };
 
 function toYYYYMMDD(value: Date | string): string {
@@ -529,6 +529,8 @@ export class McpService {
     const statusID = input.statusSlug ? await McpService.resolveStatusSlug(context.project.id, input.statusSlug) : source.statusID;
     const labelIDs = input.labels ? await McpService.resolveLabelNames(context.project.id, input.labels) : source.labels.map(label => label.id);
     const assigneeID = input.assignee === undefined ? (source.assignee?.id ?? undefined) : input.assignee === null ? undefined : await McpService.resolveAssigneeName(input.assignee);
+    // A private project refuses any ticket visibility, because every ticket in it is already hidden.
+    const visibility = context.project.visibility === "public" ? source.visibility : undefined;
 
     const clone = await TicketCreation.cloneTicket(source.id, context.project.id, writer.userID, {
       projectID: context.project.id,
@@ -539,6 +541,7 @@ export class McpService {
       priority: input.priority ?? source.priority,
       assigneeID,
       labelIDs,
+      visibility,
       copyAttachments: input.copyAttachments ?? false,
       keyID: writer.keyID,
     });
@@ -737,7 +740,7 @@ export class McpService {
     if (!row) throw notFound;
     if (!role.memberships.has(row.id)) throw notFound;
 
-    return { id: row.id, key: row.key };
+    return row;
   }
 
   private static async resolveTicketRef(role: Role, ref: string): Promise<TicketContext> {
