@@ -35,6 +35,20 @@ describe("OverviewGroup", () => {
     await expect.element(screen.getByRole("link", { name: /DOCS-2,/ })).not.toHaveAttribute("data-fade");
   });
 
+  it("keeps the details of a pointed cell inside the group when the titles are long", async () => {
+    const longTitle = "A ticket title that is far too long to fit beside its key on a phone";
+    const tickets = [
+      { ...makeTicket(1), title: longTitle },
+      { ...makeTicket(2, 1), title: longTitle },
+    ];
+
+    const screen = await render(OverviewGroup, { group: { status: todo, tickets }, projectKey: "DOCS", pointedTicket: tickets[1], pointedParent: tickets[0] });
+    screen.container.style.width = "360px";
+
+    const head = screen.container.querySelector(".group-head");
+    expect(head?.getBoundingClientRect().width).toBeLessThanOrEqual(360);
+  });
+
   it("fades the cells without the highlighted label", async () => {
     const bug = { id: "bug", name: "Bug", colour: "#ff0000" };
     const tickets = [{ ...makeTicket(1), labels: [bug] }, makeTicket(2)];
