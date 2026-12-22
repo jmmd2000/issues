@@ -3,6 +3,9 @@
   import { dndzone, type DndEvent } from "svelte-dnd-action";
   import TicketCard from "./TicketCard.svelte";
 
+  /** How long a finger must rest on a card before it drags, in milliseconds. A tap or a swipe is quicker. */
+  const TOUCH_HOLD_MS = 250;
+
   let {
     projectKey,
     status,
@@ -56,6 +59,7 @@
         flipDurationMs: 120,
         dropTargetStyle: {},
         dragDisabled: !canEdit,
+        delayTouchStart: TOUCH_HOLD_MS,
         transformDraggedElement: liftDraggedCard,
       }}
       onconsider={handleConsider}
