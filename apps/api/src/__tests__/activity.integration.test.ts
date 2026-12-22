@@ -594,6 +594,61 @@ describe("GET /api/feed", () => {
   });
 });
 
+describe("description and comment text in activity", () => {
+  const textActions = ["updated", "comment_added", "comment_edited", "comment_deleted"];
+  let ticketNumber: number;
+
+  function changeTicket(path: string, method: "POST" | "PATCH" | "DELETE", body?: object) {
+    return app.request(`/api/projects/TEST/tickets/${ticketNumber}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", Cookie: cookies },
+      body: body && JSON.stringify(body),
+    });
+  }
+
+  beforeEach(async () => {
+    await setupFixture();
+    const ticket = await createTicket({ description: "secret-old-description", visibility: "private" });
+    ticketNumber = ticket.number;
+    await changeTicket("", "PATCH", { description: "secret-new-description" });
+    const created = await changeTicket("/comments", "POST", { body: "secret-first-comment" });
+    const { comment } = await created.json();
+    await changeTicket(`/comments/${comment.id}`, "PATCH", { body: "secret-edited-comment" });
+    await changeTicket(`/comments/${comment.id}`, "DELETE");
+    await changeTicket("", "PATCH", { visibility: "public" });
+  });
+
+  const feeds = [
+    { name: "ticket", path: () => `/api/projects/TEST/tickets/${ticketNumber}/activity`, field: "activity" },
+    { name: "project", path: () => "/api/projects/TEST/activity", field: "activity" },
+    { name: "home", path: () => "/api/feed", field: "events" },
+  ];
+
+  it.each(feeds)("leaves the text out of the $name feed for an anonymous viewer", async ({ path, field }) => {
+    const res = await app.request(path());
+    const text = await res.text();
+    const rows: { action: string; user: { name: string } | null }[] = JSON.parse(text)[field];
+
+    expect(text).not.toContain("secret-");
+    expect(rows.map(row => row.action)).toEqual(expect.arrayContaining(textActions));
+    expect(rows.every(row => row.user?.name === "Test User")).toBe(true);
+  });
+
+  it.each(feeds)("leaves the text out of the $name feed for a signed-in non-member", async ({ path }) => {
+    const { cookies: outsider } = await createExtraUser("Outsider", "outsider@test.com");
+    const res = await app.request(path(), { headers: { Cookie: outsider } });
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("secret-");
+  });
+
+  it.each(feeds)("keeps the text in the $name feed for a member", async ({ path }) => {
+    const res = await app.request(path(), { headers: { Cookie: cookies } });
+    const text = await res.text();
+    expect(text).toContain("secret-old-description");
+    expect(text).toContain("secret-first-comment");
+  });
+});
+
 describe("link and clone activity visibility", () => {
   let viewerCookies: string;
 
