@@ -21,6 +21,7 @@ const writeToolArgs: Record<string, Record<string, unknown>> = {
   trash_ticket: { ref: "TEST-1" },
   restore_ticket: { ref: "TEST-1" },
   clone_ticket: { ref: "TEST-1", title: "x" },
+  add_attachment: { ref: "TEST-1", filename: "x.txt" },
   add_comment: { ref: "TEST-1", body: "x" },
   update_comment: { id: NIL_UUID, body: "x" },
   delete_comment: { id: NIL_UUID },

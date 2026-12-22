@@ -72,6 +72,7 @@ const NOT_COVERED_SUMMARIES: Partial<Record<ActivityAction, (ref: string) => str
   comment_edited: ref => `Put back the earlier text of a comment on ${ref}`,
   comment_deleted: ref => `Bring back a deleted comment on ${ref}`,
   restored: ref => `Move ${ref} back to the trash`,
+  attachment_added: ref => `Remove an attachment from ${ref}`,
 };
 
 function describeRevert(ref: string, field: UndoableField, value: ActivityValue | null): string {

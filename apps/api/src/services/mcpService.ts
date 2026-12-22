@@ -4,7 +4,8 @@ import { formatTicketRef, parseTicketRef, STATUS_CATEGORIES } from "@issues/shar
 import type { LinkType } from "@issues/shared";
 import { db } from "../db";
 import { comments, labels, projects, statuses, ticketLabels, ticketLinks, tickets, users } from "../db/schema";
-import type { Role } from "../lib/access";
+import { loadKeyRole, type Role } from "../lib/access";
+import { mimeTypeFromFilename } from "../lib/images";
 import type { CreateProjectInput } from "../lib/projectInput";
 import type {
   ActivityValue,
@@ -27,9 +28,11 @@ import type {
   SearchSortDirection,
   StatusCategory,
 } from "../lib/types";
+import { createUploadAddress, UPLOAD_ADDRESS_REFUSED_MESSAGE, type PendingUpload } from "../lib/uploadAddresses";
 import { ActivityService } from "./activityService";
 import { AttachmentService } from "./attachmentService";
 import { CommentService } from "./commentService";
+import { KeyService } from "./keyService";
 import { ProjectService } from "./projectService";
 import { SearchService } from "./searchService";
 import { TicketLinkService } from "./ticketLinkService";
@@ -671,6 +674,44 @@ export class McpService {
         url: row.url,
       })),
     };
+  }
+
+  /**
+   * Makes a one-time address that accepts a file for a ticket.
+   * @param role The caller's role
+   * @param writer The caller and the key they use
+   * @param ref The ticket ref
+   * @param filename The name the attachment gets
+   * @returns The address, and when it stops working
+   * @throws HTTPException 404 when the ticket is missing or the caller can't see it
+   */
+  static async createUpload(role: Role, writer: McpWriter, ref: string, filename: string): Promise<{ uploadURL: string; expiresAt: string }> {
+    await McpService.resolveTicketRef(role, ref);
+    return createUploadAddress({ userID: writer.userID, keyID: writer.keyID, ref, filename });
+  }
+
+  /**
+   * Attaches a file sent to an upload address. It checks the key and its access to the ticket
+   * again, because either can change after the address was made.
+   * @param upload The upload the address was made for
+   * @param bytes The file's contents
+   * @returns The new attachment's ID and file name
+   * @throws HTTPException 404 when the key was revoked, or can't see the ticket any more
+   */
+  static async saveUpload(upload: PendingUpload, bytes: Buffer): Promise<{ id: string; filename: string }> {
+    if (!(await KeyService.isActive(upload.keyID))) throw new HTTPException(404, { message: UPLOAD_ADDRESS_REFUSED_MESSAGE });
+
+    const role = await loadKeyRole(upload.userID);
+    const context = await McpService.resolveTicketRef(role, upload.ref);
+    const attachment = await AttachmentService.uploadForTicket({
+      ticketID: context.ticketID,
+      uploaderID: upload.userID,
+      filename: upload.filename,
+      mimeType: mimeTypeFromFilename(upload.filename),
+      bytes,
+      keyID: upload.keyID,
+    });
+    return { id: attachment.id, filename: attachment.filename };
   }
 
   // -- resolution helpers ----------------------------------------------------
