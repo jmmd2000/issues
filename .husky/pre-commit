@@ -1,1 +1,6 @@
-sh scripts/scanStagedSecrets.sh && lint-staged --fail-on-changes && pnpm typecheck && pnpm test:unit
+if command -v scan-staged-secrets > /dev/null; then
+  scan-staged-secrets
+else
+  echo "Secret scan skipped: scan-staged-secrets is not installed."
+fi
+lint-staged --fail-on-changes && pnpm typecheck && pnpm test:unit

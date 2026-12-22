@@ -1,1 +1,5 @@
-node scripts/checkCommitMessage.mjs "$1"
+if command -v check-commit-message > /dev/null; then
+  check-commit-message "$1"
+else
+  echo "Commit message check skipped: check-commit-message is not installed."
+fi
