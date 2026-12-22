@@ -321,6 +321,7 @@ export class ActivityService {
    * @param event.ticketID The parent ticket
    * @param event.kind "added" or "removed"
    * @param event.attachment The attachment's id and filename
+   * @param event.keyID The key the write came through. Leave it out for the web app.
    */
   static async logAttachment(
     tx: Transaction,
@@ -329,6 +330,7 @@ export class ActivityService {
       ticketID: string;
       kind: "added" | "removed";
       attachment: { id: string; filename: string };
+      keyID?: string | null;
     }
   ) {
     const { userID, ticketID, kind, attachment } = event;
@@ -338,6 +340,7 @@ export class ActivityService {
       projectID: await ticketProjectID(tx, ticketID),
       userID,
       action: kind === "added" ? "attachment_added" : "attachment_removed",
+      keyID: event.keyID ?? null,
       fieldName: null,
       oldValue: kind === "added" ? null : value,
       newValue: kind === "added" ? value : null,

@@ -96,9 +96,10 @@ export class AttachmentService {
    * after extension-allow-list validation. Per-ticket count, per-file size,
    * and total-storage quotas are all enforced. The activity row is written on
    * the same transaction so audit log and content commit atomically.
+   * @param input.keyID The key the write came through. Leave it out for the web app.
    */
-  static async uploadForTicket(input: { ticketID: string; uploaderID: string; filename: string; mimeType: string; bytes: Buffer }): Promise<Attachment> {
-    const { ticketID, uploaderID, filename, mimeType, bytes } = input;
+  static async uploadForTicket(input: { ticketID: string; uploaderID: string; filename: string; mimeType: string; bytes: Buffer; keyID?: string }): Promise<Attachment> {
+    const { ticketID, uploaderID, filename, mimeType, bytes, keyID } = input;
     const limits = caps();
 
     let processed: ProcessedImage | ProcessedFile;
@@ -171,7 +172,7 @@ export class AttachmentService {
       });
       // FK on attachments.uploader_id guarantees the user exists at this point.
       if (!uploader) throw new HTTPException(500, { message: "Uploader not found." });
-      await ActivityService.logAttachment(tx, { userID: uploaderID, ticketID, kind: "added", attachment: inserted });
+      await ActivityService.logAttachment(tx, { userID: uploaderID, ticketID, kind: "added", attachment: inserted, keyID });
 
       return shape({ ...inserted, uploader });
     });
