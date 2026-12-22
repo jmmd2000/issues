@@ -4,10 +4,8 @@ import { z } from "zod";
 import { TICKET_REF_LOOKUP_MAX, TICKET_REF_REGEX } from "@issues/shared";
 import { PRIORITIES, VISIBILITIES } from "../lib/constants";
 import { validationHook } from "../lib/validation";
-import { HTTPException } from "hono/http-exception";
 import { optionalAuth, optionalSessionOrKey, requireAuth } from "../middleware/auth";
 import { requireProjectAccess, requireProjectRead } from "../middleware/projectAccess";
-import { canView } from "../lib/access";
 import { TicketService } from "../services/ticketService";
 import { TicketCreation } from "../services/tickets/creation";
 import { TicketTrash } from "../services/tickets/trash";
@@ -187,10 +185,7 @@ export const tickets = new Hono()
     const project = c.get("project");
     const { num } = c.req.valid("param");
 
-    const ticket = await TicketService.getTicketByNumber(project.id, num);
-    if (!canView(c.get("role"), project, ticket)) {
-      throw new HTTPException(404, { message: `Ticket #${num} not found` });
-    }
+    const ticket = await TicketService.getTicketForViewer(project, num, c.get("role"));
     return c.json({ ticket });
   })
   .patch(

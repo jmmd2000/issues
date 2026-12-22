@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { projects, ticketActivity, tickets } from "../db/schema";
 import { listedPrivateWhere, visibilityWhere, type Role } from "../lib/access";
@@ -29,6 +29,30 @@ function partnerVisibleCondition(activity: Pick<typeof ticketActivity, "action" 
     .where(and(sql`${tickets.id} = ${partnerID}`, visibilityWhere(role)));
 
   return or(notInArray(activity.action, ["link_added", "link_removed", "cloned_from"]), exists(visiblePartner));
+}
+
+/**
+ * Builds a condition that leaves out changes of parent when the old or the new parent is a ticket the
+ * viewer cannot see. Members of the project see every change, and every other entry passes.
+ * @param activity The activity columns, as a relational query passes them to `where`
+ * @param role The viewer's role, or `undefined` for an anonymous viewer
+ */
+function parentVisibleCondition(activity: Pick<typeof ticketActivity, "projectID" | "fieldName" | "oldValue" | "newValue">, role: Role | undefined): SQL | undefined {
+  const noParentOrVisible = (value: typeof activity.oldValue | typeof activity.newValue) => {
+    const visibleParent = db
+      .select({ id: tickets.id })
+      .from(tickets)
+      .innerJoin(projects, eq(tickets.projectID, projects.id))
+      .where(and(sql`${tickets.id} = (${value}->>'id')::uuid`, visibilityWhere(role)));
+    return or(isNull(value), exists(visibleParent));
+  };
+
+  return or(
+    isNull(activity.fieldName),
+    ne(activity.fieldName, "parentID"),
+    inArray(activity.projectID, [...(role?.memberships.keys() ?? [])]),
+    and(noParentOrVisible(activity.oldValue), noParentOrVisible(activity.newValue))
+  );
 }
 
 /**
@@ -381,7 +405,7 @@ export class ActivityService {
    */
   static async listForTicket(ticketID: string, role: Role | undefined) {
     const rows = await db.query.ticketActivity.findMany({
-      where: activity => and(eq(activity.ticketID, ticketID), partnerVisibleCondition(activity, role)),
+      where: activity => and(eq(activity.ticketID, ticketID), partnerVisibleCondition(activity, role), parentVisibleCondition(activity, role)),
       orderBy: [desc(ticketActivity.createdAt)],
       with: {
         user: { columns: { id: true, name: true, avatarURL: true } },
@@ -415,7 +439,8 @@ export class ActivityService {
               .from(tickets)
               .where(and(eq(tickets.id, activity.ticketID), isNull(tickets.deletedAt), isMember ? undefined : eq(tickets.visibility, "public")))
           ),
-          partnerVisibleCondition(activity, role)
+          partnerVisibleCondition(activity, role),
+          parentVisibleCondition(activity, role)
         ),
       orderBy: [desc(ticketActivity.createdAt)],
       limit,
@@ -456,7 +481,8 @@ export class ActivityService {
               .innerJoin(projects, eq(tickets.projectID, projects.id))
               .where(and(eq(tickets.id, activity.ticketID), isNull(tickets.deletedAt), feedClause))
           ),
-          partnerVisibleCondition(activity, role)
+          partnerVisibleCondition(activity, role),
+          parentVisibleCondition(activity, role)
         ),
       orderBy: [desc(ticketActivity.createdAt)],
       limit,
