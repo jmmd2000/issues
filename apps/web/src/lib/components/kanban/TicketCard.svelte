@@ -22,15 +22,22 @@
 
   let pointerStart: { x: number; y: number } | null = null;
   let movedPointer = false;
+  let touching = false;
 
   function handlePointerdown(event: PointerEvent) {
     pointerStart = { x: event.clientX, y: event.clientY };
     movedPointer = false;
+    touching = event.pointerType === "touch";
   }
 
   function handlePointermove(event: PointerEvent) {
     if (!pointerStart) return;
     movedPointer = Math.abs(event.clientX - pointerStart.x) > 4 || Math.abs(event.clientY - pointerStart.y) > 4;
+  }
+
+  // A long press drags the card, and the browser's menu for links would interrupt it.
+  function handleContextmenu(event: MouseEvent) {
+    if (touching) event.preventDefault();
   }
 
   function handleClick(event: MouseEvent) {
@@ -49,6 +56,7 @@
   onpointerdown={handlePointerdown}
   onpointermove={handlePointermove}
   onclick={handleClick}
+  oncontextmenu={handleContextmenu}
 >
   <span class="number">
     {#if closedState === "done"}<CircleCheck size={12} strokeWidth={2.25} aria-hidden="true" />{:else if closedState === "cancelled"}<CircleSlash
@@ -91,6 +99,7 @@
     cursor: grab;
     text-decoration: none;
     user-select: none;
+    -webkit-touch-callout: none;
     transition:
       border-color 0.12s,
       transform 0.08s;
