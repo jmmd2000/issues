@@ -2,8 +2,9 @@ import { and, eq, isNull } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { db } from "../db";
 import { ticketLabels, tickets } from "../db/schema";
+import { canView, type Role } from "../lib/access";
 import { positionBetween } from "../lib/position";
-import type { Priority } from "../lib/types";
+import type { Priority, Visibility } from "../lib/types";
 import { ActivityService } from "./activityService";
 import { TicketKanban } from "./tickets/kanban";
 import { TicketLifecycle } from "./tickets/lifecycle";
@@ -25,10 +26,10 @@ export class TicketService {
         status: true,
         reporter: { columns: { id: true, name: true, avatarURL: true } },
         assignee: { columns: { id: true, name: true, avatarURL: true } },
-        parent: { columns: { id: true, number: true, title: true, deletedAt: true } },
+        parent: { columns: { id: true, number: true, title: true, visibility: true, deletedAt: true } },
         labels: { with: { label: true } },
         children: {
-          columns: { id: true, number: true, title: true, priority: true, statusID: true, deletedAt: true },
+          columns: { id: true, number: true, title: true, priority: true, statusID: true, visibility: true, deletedAt: true },
           with: {
             status: { columns: { id: true, name: true, category: true } },
             assignee: { columns: { id: true, name: true, avatarURL: true } },
@@ -49,7 +50,7 @@ export class TicketService {
         return a.number - b.number;
       });
 
-    const parent = ticket.parent && !ticket.parent.deletedAt ? { id: ticket.parent.id, number: ticket.parent.number, title: ticket.parent.title } : null;
+    const parent = ticket.parent && !ticket.parent.deletedAt ? { id: ticket.parent.id, number: ticket.parent.number, title: ticket.parent.title, visibility: ticket.parent.visibility } : null;
 
     return {
       ...ticket,
@@ -57,6 +58,23 @@ export class TicketService {
       labels: ticket.labels.map(({ label }) => label),
       children,
     };
+  }
+
+  /**
+   * Gets a ticket for one viewer. The parent and sub-tickets that the viewer cannot see are left out.
+   * @param project The project the ticket belongs to
+   * @param number The project-specific ticket number
+   * @param role The viewer's role, or `undefined` for an anonymous viewer
+   * @throws HTTPException 404 if the ticket is missing, or the viewer cannot see it
+   * @returns The ticket with labels, status, reporter, assignee, parent and sub-tickets
+   */
+  static async getTicketForViewer(project: { id: string; visibility: Visibility }, number: number, role: Role | undefined) {
+    const ticket = await TicketService.getTicketByNumber(project.id, number);
+    if (!canView(role, project, ticket)) throw new HTTPException(404, { message: `Ticket #${number} not found` });
+
+    const children = ticket.children.filter(child => canView(role, project, child));
+    if (ticket.parent && !canView(role, project, ticket.parent)) return { ...ticket, children, parent: null, parentTicketID: null };
+    return { ...ticket, children };
   }
 
   /**
