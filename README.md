@@ -14,7 +14,7 @@ I built it to learn, and to own my data, my schema and the design. It is not try
 - **Activity:** every change to a ticket is logged, field by field, and shows up in feeds for the ticket, the project and the home page.
 - **Visibility:** projects and tickets can be public or private.
 - **Trash:** deleted tickets can be restored, or deleted for good.
-- **MCP server:** 23 tools that let an assistant search, create and update tickets.
+- **MCP server:** 24 tools that let an assistant search, create and update tickets, and attach files.
 
 ## Stack
 
@@ -115,6 +115,8 @@ Keys work on `/mcp` and on three read routes, so a program such as a dashboard c
 - `GET /api/projects/:key/tickets`: a project's ticket list
 
 A read key and a read and edit key work the same on these routes. Every other route refuses a key, and only `/mcp` lets a key write. Each key can make 120 tool calls a minute. The read routes don't count towards that limit.
+
+To attach a file, the `add_attachment` tool returns a one-time upload address. The assistant sends the file there in a plain HTTP request, so it never goes through the chat. The address works once, for one ticket, and expires after five minutes. Set `API_ORIGIN` to the API's public address, because upload addresses start with it.
 
 History shows which changes came through a key, such as "James via Laptop". A project can be hidden from keys in its settings. If an assistant makes a mess, Undo writes in the Keys section rolls back its changes since a time, and leaves anything you changed yourself afterwards alone.
 

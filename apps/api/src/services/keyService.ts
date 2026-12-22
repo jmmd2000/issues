@@ -83,4 +83,17 @@ export class KeyService {
     await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, row.id));
     return row;
   }
+
+  /**
+   * Checks that a key exists and is not revoked.
+   * @param id The key's ID
+   */
+  static async isActive(id: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: apiKeys.id })
+      .from(apiKeys)
+      .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
+      .limit(1);
+    return row !== undefined;
+  }
 }

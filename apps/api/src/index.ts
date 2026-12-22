@@ -9,9 +9,11 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { db } from "./db";
 import { getEnv } from "./lib/env";
 import { reportError, startErrorReporting } from "./lib/errorReporting";
+import { hideUploadToken } from "./lib/uploadAddresses";
 import { auth } from "./routes/auth";
 import { keys } from "./routes/keys";
 import { mcp } from "./routes/mcp";
+import { mcpUploads } from "./routes/mcpUploads";
 import { projects } from "./routes/projects";
 import { labels } from "./routes/labels";
 import { statuses } from "./routes/statuses";
@@ -82,7 +84,10 @@ export type {
 const app = new Hono();
 
 if (getEnv().NODE_ENV !== "test") {
-  app.use("*", logger());
+  app.use(
+    "*",
+    logger(line => console.log(hideUploadToken(line)))
+  );
 }
 
 app.use("*", cors({ origin: getEnv().WEB_ORIGIN, credentials: true }));
@@ -125,6 +130,7 @@ const routes = app
   .route("", users)
   .route("", build)
   .route("", uploads)
+  .route("", mcpUploads)
   .route("", mcp);
 
 export type AppType = typeof routes;

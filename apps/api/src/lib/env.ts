@@ -22,6 +22,7 @@ const envSchema = z
     DATABASE_URL: z.url(),
     PORT: positiveInteger(4000),
     WEB_ORIGIN: z.url().default("http://localhost:5173"),
+    API_ORIGIN: z.url().default("http://localhost:4000"),
     UPLOADS_DIR: z.string().min(1).default("./data/uploads"),
     MAX_IMAGE_BYTES: positiveInteger(10_000_000),
     MAX_FILE_BYTES: positiveInteger(10_000_000),

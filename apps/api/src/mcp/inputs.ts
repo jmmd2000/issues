@@ -21,6 +21,8 @@ export const ticketDescription = z.string().max(50_000);
 
 export const commentBody = z.string().trim().min(1).max(10_000);
 
+export const attachmentFilename = z.string().trim().min(1).max(255);
+
 /** Hints for a tool that only reads. Clients can run it without asking. */
 export const READ_ONLY = { readOnlyHint: true } as const;
 

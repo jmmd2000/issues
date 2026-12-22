@@ -32,6 +32,29 @@ const FILE_EXTENSION_MIME: Record<string, string> = {
   ".sql": "application/sql",
 };
 
+/** The MIME type for each image extension, for an upload that comes without one. */
+const IMAGE_EXTENSION_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".avif": "image/avif",
+  ".svg": "image/svg+xml",
+  ".tif": "image/tiff",
+  ".tiff": "image/tiff",
+};
+
+/**
+ * Finds the MIME type of an upload from its file name.
+ * @param filename The file's name, with its extension
+ * @returns The MIME type, or `application/octet-stream` for an unknown extension
+ */
+export function mimeTypeFromFilename(filename: string): string {
+  const extension = path.extname(filename).toLowerCase();
+  return IMAGE_EXTENSION_MIME[extension] ?? FILE_EXTENSION_MIME[extension] ?? "application/octet-stream";
+}
+
 export type ProcessedImage = {
   bytes: Buffer;
   contentHash: string;
