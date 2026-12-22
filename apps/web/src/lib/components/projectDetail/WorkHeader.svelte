@@ -173,10 +173,7 @@
     color: var(--accent-shade-200);
   }
 
-  /* The trigger sits near the right edge, so the popover opens leftwards. */
   .filters :global(.popover-menu) {
-    left: auto;
-    right: 0;
     width: 32rem;
     max-width: calc(100vw - 2rem);
     max-height: 70vh;
