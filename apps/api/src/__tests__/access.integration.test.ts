@@ -165,6 +165,74 @@ describe("access matrix: ticket detail GET /api/projects/:key/tickets/:num", () 
   });
 });
 
+describe("access matrix: private parents and sub-tickets of public tickets", () => {
+  const visitors: Viewer[] = ["anon", "nonMember"];
+
+  async function setParent(child: { number: number }, parent: { id: string } | null) {
+    const res = await app.request(`/api/projects/PUB/tickets/${child.number}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: fixture.memberCookies },
+      body: JSON.stringify({ parentTicketID: parent?.id ?? null }),
+    });
+    if (res.status !== 200) throw new Error(`Setting the parent answered ${res.status}`);
+  }
+
+  async function getPublicTicket(viewer: Viewer) {
+    const res = await app.request(`/api/projects/PUB/tickets/${fixture.pubPublicTicket.number}`, viewerInit(viewer));
+    const { ticket } = await res.json();
+    return ticket;
+  }
+
+  async function readFeeds(viewer: Viewer) {
+    const paths = [`/api/projects/PUB/tickets/${fixture.pubPublicTicket.number}/activity`, "/api/projects/PUB/activity", "/api/feed"];
+    return await Promise.all(paths.map(async path => (await app.request(path, viewerInit(viewer))).text()));
+  }
+
+  it.each(visitors)("%s does not see a private sub-ticket", async viewer => {
+    const publicChild = await createTicket(fixture.memberCookies, "PUB", "Public child", "public", await statusIDFor(fixture.pubProjectID));
+    await setParent(fixture.pubPrivateTicket, fixture.pubPublicTicket);
+    await setParent(publicChild, fixture.pubPublicTicket);
+
+    const ticket = await getPublicTicket(viewer);
+    expect(ticket.children.map((child: { number: number }) => child.number)).toEqual([publicChild.number]);
+  });
+
+  it.each(visitors)("%s does not see a private parent", async viewer => {
+    await setParent(fixture.pubPublicTicket, fixture.pubPrivateTicket);
+
+    const ticket = await getPublicTicket(viewer);
+    expect(ticket.parent).toBeNull();
+    expect(ticket.parentTicketID).toBeNull();
+  });
+
+  it.each(visitors)("%s does not see a private parent's title in activity, after it is set or removed", async viewer => {
+    await setParent(fixture.pubPublicTicket, fixture.pubPrivateTicket);
+    await setParent(fixture.pubPublicTicket, null);
+
+    for (const feed of await readFeeds(viewer)) expect(feed).not.toContain("Private ticket text");
+  });
+
+  it("anon sees a public parent and its activity", async () => {
+    const publicParent = await createTicket(fixture.memberCookies, "PUB", "Public parent", "public", await statusIDFor(fixture.pubProjectID));
+    await setParent(fixture.pubPublicTicket, publicParent);
+
+    const ticket = await getPublicTicket("anon");
+    expect(ticket.parent.number).toBe(publicParent.number);
+    const [ticketFeed] = await readFeeds("anon");
+    expect(ticketFeed).toContain('"fieldName":"parentID"');
+  });
+
+  it("member sees a private sub-ticket, a private parent and its activity", async () => {
+    await setParent(fixture.pubPrivateTicket, fixture.pubPublicTicket);
+    expect((await getPublicTicket("member")).children).toHaveLength(1);
+
+    await setParent(fixture.pubPrivateTicket, null);
+    await setParent(fixture.pubPublicTicket, fixture.pubPrivateTicket);
+    expect((await getPublicTicket("member")).parent.number).toBe(fixture.pubPrivateTicket.number);
+    for (const feed of await readFeeds("member")) expect(feed).toContain("Private ticket text");
+  });
+});
+
 describe("access matrix: comments GET /api/projects/:key/tickets/:num/comments", () => {
   it("anon reads comments on public ticket, 404 on private ticket", async () => {
     const ok = await app.request(`/api/projects/PUB/tickets/${fixture.pubPublicTicket.number}/comments`, viewerInit("anon"));
