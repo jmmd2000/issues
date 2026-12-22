@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import app from "../index";
 import { db } from "../db";
 import { apiKeys, labels, projectMembers, statuses } from "../db/schema";
-import { callTool, callToolForJSON, createAuthenticatedUser, createExtraUser, createKeyForUser, createLinkTargets, createProject, resetDatabase } from "./helpers";
+import { callTool, callToolForJSON, createAuthenticatedUser, createExtraUser, createKeyForUser, createLinkTargets, createProject, createTicketInProject, resetDatabase } from "./helpers";
 
 let cookies: string;
 let userID: string;
@@ -701,6 +701,34 @@ describe("clone_ticket", () => {
     await createTicketRow();
     const result = await callTool("clone_ticket", { ref: "TEST-1", title: "x", statusSlug: "nope" }, bearerHeaders);
     expect(result.isError).toBe(true);
+  });
+
+  it("keeps the copy of a private ticket hidden from visitors", async () => {
+    await createTicketInProject(cookies, "TEST", "Private source", "private");
+
+    await callToolForJSON("clone_ticket", { ref: "TEST-1", title: "Private copy" }, bearerHeaders);
+
+    const visitorResponse = await app.request("/api/projects/TEST/tickets/2");
+    expect(visitorResponse.status).toBe(404);
+    const memberResponse = await app.request("/api/projects/TEST/tickets/2", { headers: { Cookie: cookies } });
+    expect(memberResponse.status).toBe(200);
+  });
+
+  it("keeps the copy of a public ticket public", async () => {
+    await createTicketInProject(cookies, "TEST", "Public source", "public");
+
+    await callToolForJSON("clone_ticket", { ref: "TEST-1", title: "Public copy" }, bearerHeaders);
+
+    const visitorResponse = await app.request("/api/projects/TEST/tickets/2");
+    expect(visitorResponse.status).toBe(200);
+  });
+
+  it("clones a ticket in a private project", async () => {
+    await createProject(cookies, { key: "PRIV", name: "Private project", visibility: "private" });
+    await createTicketInProject(cookies, "PRIV", "Source");
+
+    const body = await callToolForJSON("clone_ticket", { ref: "PRIV-1", title: "Copy" }, bearerHeaders);
+    expect(body.ticket.ref).toBe("PRIV-2");
   });
 });
 

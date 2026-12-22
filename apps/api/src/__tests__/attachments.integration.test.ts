@@ -356,6 +356,22 @@ describe("Attachments", () => {
       expect(memberRes.headers.get("cache-control")).toContain("private");
     });
 
+    it("404s anonymously after a private ticket is cloned over MCP with its files", async () => {
+      const ticket = await createTicket(cookies, "TEST", { visibility: "private" });
+      const create = await postAttachment(ticket.number, bytesToFile(await uniqueImage(31), "c.png", "image/png"));
+      const { attachment } = await create.json();
+      const { key } = await createKeyForUser(userID);
+
+      const clone = await callTool("clone_ticket", { ref: `TEST-${ticket.number}`, title: "Copy", copyAttachments: true }, { Authorization: `Bearer ${key}` });
+      expect(clone.isError).toBe(false);
+      const copies = await db.select().from(attachments).where(eq(attachments.storageKey, attachment.storageKey));
+      expect(copies).toHaveLength(2);
+
+      const url = `/uploads/${attachment.storageKey}`;
+      expect((await app.request(url, { method: "GET" })).status).toBe(404);
+      expect((await app.request(url, { method: "GET", headers: { Cookie: cookies } })).status).toBe(200);
+    });
+
     it("404s for everyone once the ticket is soft-deleted, and serves again after a restore", async () => {
       const ticket = await createTicket(cookies, "TEST", { visibility: "public" });
       const create = await postAttachment(ticket.number, bytesToFile(await uniqueImage(21), "d.png", "image/png"));
