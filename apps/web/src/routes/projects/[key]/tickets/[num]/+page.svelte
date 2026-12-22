@@ -299,7 +299,9 @@
       </div>
 
       <div class="ticket-headline">
-        <TicketTitle title={ticket.title} saving={savingTitle} onsave={saveTitle} readonly={!canEdit} />
+        {#key ticket.id}
+          <TicketTitle ticketID={ticket.id} title={ticket.title} saving={savingTitle} onsave={saveTitle} readonly={!canEdit} />
+        {/key}
       </div>
     </div>
 
@@ -343,33 +345,36 @@
 
   <div class="ticket-content">
     <main class="ticket-main">
-      <TicketDescription description={ticket.description} saving={savingDescription} onsave={saveDescription} {attachmentContext} readonly={!canEdit} />
-      <TicketChildren
-        children={ticket.children}
-        projectKey={project.key}
-        projectVisibility={project.visibility}
-        parentTicketID={ticket.id}
-        parentTicketNumber={ticket.number}
-        parentTicketTitle={ticket.title}
-        statuses={project.statuses}
-        labels={project.labels}
-        members={project.members}
-        currentUserID={user?.id}
-        onmutated={() => invalidateAll()}
-      />
-      <TicketAttachments {attachments} projectKey={project.key} ticketNumber={ticket.number} onmutated={() => invalidateAll()} readonly={!canEdit} />
-      <TicketLinks {links} projectKey={project.key} ticketNumber={ticket.number} onmutated={() => invalidateAll()} readonly={!canEdit} />
-      <TicketHistory
-        {comments}
-        {activity}
-        statuses={project.statuses}
-        labels={project.labels}
-        members={project.members}
-        projectKey={project.key}
-        ticketNumber={ticket.number}
-        currentUserID={user?.id}
-        onmutated={() => invalidateAll()}
-      />
+      <!-- Moving to another ticket keeps this page mounted, so the key gives each ticket fresh editors. -->
+      {#key ticket.id}
+        <TicketDescription description={ticket.description} saving={savingDescription} onsave={saveDescription} {attachmentContext} readonly={!canEdit} />
+        <TicketChildren
+          children={ticket.children}
+          projectKey={project.key}
+          projectVisibility={project.visibility}
+          parentTicketID={ticket.id}
+          parentTicketNumber={ticket.number}
+          parentTicketTitle={ticket.title}
+          statuses={project.statuses}
+          labels={project.labels}
+          members={project.members}
+          currentUserID={user?.id}
+          onmutated={() => invalidateAll()}
+        />
+        <TicketAttachments {attachments} projectKey={project.key} ticketNumber={ticket.number} onmutated={() => invalidateAll()} readonly={!canEdit} />
+        <TicketLinks {links} projectKey={project.key} ticketNumber={ticket.number} onmutated={() => invalidateAll()} readonly={!canEdit} />
+        <TicketHistory
+          {comments}
+          {activity}
+          statuses={project.statuses}
+          labels={project.labels}
+          members={project.members}
+          projectKey={project.key}
+          ticketNumber={ticket.number}
+          currentUserID={user?.id}
+          onmutated={() => invalidateAll()}
+        />
+      {/key}
     </main>
 
     <aside class="ticket-sidebar" aria-label="Ticket metadata">

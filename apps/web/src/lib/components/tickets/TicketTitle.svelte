@@ -2,17 +2,19 @@
   import { Pencil } from "@lucide/svelte";
 
   interface TicketTitleProps {
+    ticketID: string;
     title: string;
     saving?: boolean;
     onsave?: (title: string) => boolean | Promise<boolean>;
     readonly?: boolean;
   }
 
-  let { title, saving = false, onsave, readonly = false }: TicketTitleProps = $props();
+  let { ticketID, title, saving = false, onsave, readonly = false }: TicketTitleProps = $props();
 
   let editing = $state(false);
   let draft = $state("");
   let localSaving = $state(false);
+  let editedTicketID: string | null = null;
   let input: HTMLTextAreaElement | null = $state(null);
   const isSaving = $derived(saving || localSaving);
   const isValid = $derived(draft.trim().length > 0 && draft.trim().length <= 200);
@@ -24,6 +26,7 @@
   function startEditing() {
     if (isSaving) return;
     draft = title;
+    editedTicketID = ticketID;
     editing = true;
     queueMicrotask(() => {
       input?.focus();
@@ -38,6 +41,8 @@
 
   async function save() {
     if (isSaving || !onsave) return;
+    // Moving to another ticket removes the text box, which fires blur when ticketID is already the next ticket's.
+    if (ticketID !== editedTicketID) return;
     const next = draft.trim();
     if (!next || next.length > 200) return;
     if (next === title) {
