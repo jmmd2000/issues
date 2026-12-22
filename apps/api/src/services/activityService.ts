@@ -10,6 +10,8 @@ const REF_FIELDS = ["status", "assignee", "parent"] as const;
 
 const COMMENT_EXCERPT_LIMIT = 200;
 
+const COMMENT_ACTIONS: readonly string[] = ["comment_added", "comment_edited", "comment_deleted"];
+
 const LOCKED_VISIBLE_FIELDS: readonly string[] = ["statusID", "priority", "assigneeID"];
 
 /**
@@ -65,6 +67,28 @@ function redactLockedEvent<T extends { action: string; fieldName: string | null;
     newValue: keepsValues ? event.newValue : null,
     ticket: { ...event.ticket, title: "" },
   };
+}
+
+/** Keeps only the comment ID of a comment row's value, which the ticket page uses to find the comment. */
+function withoutCommentText(value: ActivityValue | null): ActivityValue | null {
+  return value?.id ? { id: value.id } : null;
+}
+
+/**
+ * Removes description and comment text from an activity row, unless the viewer is a member of the
+ * row's project. A public ticket's rows can hold text from when the ticket was private.
+ * @param row An activity row with its old and new values
+ * @param role The viewer's role, or `undefined` for an anonymous viewer
+ * @returns The same row for a member, or a copy without the text
+ */
+function hideTextFromNonMembers<T extends { projectID: string; action: string; fieldName: string | null; oldValue: ActivityValue | null; newValue: ActivityValue | null }>(
+  row: T,
+  role: Role | undefined
+): T {
+  if (role?.memberships.has(row.projectID)) return row;
+  if (row.action === "updated" && row.fieldName === "description") return { ...row, oldValue: null, newValue: null };
+  if (COMMENT_ACTIONS.includes(row.action)) return { ...row, oldValue: withoutCommentText(row.oldValue), newValue: withoutCommentText(row.newValue) };
+  return row;
 }
 
 /**
@@ -349,13 +373,14 @@ export class ActivityService {
 
   /**
    * Returns all activity entries for a given ticket, without link and
-   * "cloned from" entries that name a ticket the caller cannot see.
+   * "cloned from" entries that name a ticket the caller cannot see. Only
+   * members get description and comment text.
    * @param ticketID The ID of the ticket
    * @param role The caller's role, or `undefined` for an anonymous caller
    * @returns The list of activity rows for the ticket
    */
   static async listForTicket(ticketID: string, role: Role | undefined) {
-    return db.query.ticketActivity.findMany({
+    const rows = await db.query.ticketActivity.findMany({
       where: activity => and(eq(activity.ticketID, ticketID), partnerVisibleCondition(activity, role)),
       orderBy: [desc(ticketActivity.createdAt)],
       with: {
@@ -363,12 +388,14 @@ export class ActivityService {
         key: { columns: { name: true } },
       },
     });
+    return rows.map(row => hideTextFromNonMembers(row, role));
   }
 
   /**
    * Returns recent activity rows across every non-deleted ticket in a project.
    * Each row carries the acting user and the parent ticket's number/title so
-   * the project-level feed can link straight to the source ticket.
+   * the project-level feed can link straight to the source ticket. Only
+   * members get description and comment text.
    * @param projectID The ID of the project
    * @param limit Maximum number of rows to return (default 50)
    * @param role The viewer's role, or `undefined` for an anonymous viewer
@@ -377,7 +404,7 @@ export class ActivityService {
    */
   static async listForProject(projectID: string, limit = 50, role: Role | undefined, options: { keysOnly?: boolean } = {}) {
     const isMember = !!role?.memberships.has(projectID);
-    return db.query.ticketActivity.findMany({
+    const rows = await db.query.ticketActivity.findMany({
       where: activity =>
         and(
           eq(activity.projectID, projectID),
@@ -398,6 +425,7 @@ export class ActivityService {
         ticket: { columns: { id: true, number: true, title: true } },
       },
     });
+    return rows.map(row => hideTextFromNonMembers(row, role));
   }
 
   /**
@@ -407,7 +435,8 @@ export class ActivityService {
    * title, and the project key so the homepage feed can link straight to the
    * source ticket without any client-side join. A listed private project is
    * `isLocked` for viewers who are not members. Its events pass through
-   * {@link redactLockedEvent}, so no ticket text leaves the API.
+   * {@link redactLockedEvent}, so no ticket text leaves the API. In a public
+   * project, only members get description and comment text.
    * @param limit Maximum number of rows to return (default 20)
    * @param options.role The viewer's role, or `undefined` for an anonymous viewer
    * @returns Activity rows newest-first with user, ticket, and project joins
@@ -445,7 +474,7 @@ export class ActivityService {
       const hasFullAccess = role?.memberships.has(ticket.project.id);
       const isLocked = ticket.project.visibility === "private" && !hasFullAccess;
       const event = {
-        ...rest,
+        ...hideTextFromNonMembers(rest, role),
         ticket: { id: ticket.id, number: ticket.number, title: ticket.title },
         project: { key: ticket.project.key, isLocked },
       };
